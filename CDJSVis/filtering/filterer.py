@@ -262,6 +262,12 @@ class Filterer(object):
             elif filterName == "Atom index":
                 self.atomIndexFilter(filterSettings)
             
+            elif filterName == "Defect volumes":
+                self.defectVolumesFilter(filterSettings)
+            
+            else:
+                self.logger.error("Unknown filter: '%s'", filterName)
+            
             # write to log
             if self.parent.defectFilterSelected:
                 self.NVis = len(interstitials) + len(vacancies) + len(antisites) + len(splitInterstitials)
@@ -1635,3 +1641,84 @@ class Filterer(object):
         # store scalars
         scalars.resize(NVisible, refcheck=False)
         self.scalarsDict["Coordination number"] = scalars
+    
+    def defectVolumesFilter(self, settings):
+        """
+        Defect volumes filter
+        
+        """
+        self.logger.debug("Running defect volumes filter")
+        
+        from LKMC import Defects
+        from LKMC import Input
+        from LKMC import Globals
+        
+        # lkmc parameters object
+#         prms = Input.InputParams()
+        prms = Input.getLKMCParams(inputFile=os.path.join(os.environ["HOME"], "git", "LKMC", "input", "lkmcInput.IN"))
+        Input.readGlobals(inputFile=os.path.join(os.environ["HOME"], "git", "LKMC", "input", "lkmcInput.IN"))
+        
+        prms.vacancyRadius = settings.vacancyRadius
+        prms.searchInitialRadius = settings.searchInitialRadius
+        prms.searchMoveRadius = settings.searchMoveRadius
+        prms.graphRadius = settings.graphRadius
+        prms.antisiteDefects = 0
+        
+        # prep
+        inputState = self.pipelinePage.inputState
+        refState = self.pipelinePage.refState
+        Globals.verboseLevel = 0
+        Globals.PBC[:] = self.pipelinePage.PBC[:]
+        
+        # cell dims
+        cellDims = copy.deepcopy(inputState.cellDims)
+        cellDims9 = np.zeros(9, np.float64)
+        cellDims9[0] = cellDims[0]
+        cellDims9[4] = cellDims[1]
+        cellDims9[8] = cellDims[2]
+        inputState.cellDims = cellDims9
+        refState.cellDims = cellDims9
+        
+        # find defect volumes
+        Defects.findDefectVolumes(inputState, refState, prms, verbose=False)
+        
+        # cell dims
+        inputState.cellDims = cellDims
+        refState.cellDims = cellDims
+        
+        self.logger.debug("Number of defect volumes: %d", len(inputState.defectVolumes))
+        
+        num_vis = 0
+        for count, dv in enumerate(inputState.defectVolumes):
+            volAtoms = dv.searchInitialVol
+            num_vis += len(volAtoms)
+            
+            self.logger.debug("  Vol %d: %d atoms in search ini vol", count, len(volAtoms))
+        
+        self.logger.debug("Num vis expected: %d", num_vis)
+        self.visibleAtoms.resize(num_vis, refcheck=False)
+        
+        count = 0
+        self.clusterList = []
+        for dv in inputState.defectVolumes:
+            cluster = clusters.AtomCluster()
+            for i in xrange(len(dv.searchInitialVol)):
+                self.visibleAtoms[count] = dv.searchInitialVol[i]
+                cluster.indexes.append(dv.searchInitialVol[i])
+                count += 1
+            self.clusterList.append(cluster)
+        
+        self.visibleAtoms = np.unique(self.visibleAtoms)
+        self.logger.debug("Num vis unique: %d", len(self.visibleAtoms))
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        

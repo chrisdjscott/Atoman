@@ -3,9 +3,9 @@
 Settings for filters.
 
 Dialogs must be named like: FilterNameSettingsDialog
-    where FilterName is the (capitalised) name of the
-    filter with no spaces. Eg "Point defects" becomes
-    "PointDefectsSettingsDialog".
+where FilterName is the (capitalised) name of the
+filter with no spaces. Eg "Point defects" becomes
+"PointDefectsSettingsDialog".
 
 @author: Chris Scott
 
@@ -2209,3 +2209,100 @@ class BondOrderSettingsDialog(GenericSettingsDialog):
         
         """
         self.maxQ6 = val
+
+################################################################################
+
+class DefectVolumesSettingsDialog(GenericSettingsDialog):
+    """
+    Settings for defect volumes filter
+    
+    """
+    def __init__(self, mainWindow, title, parent=None):
+        super(DefectVolumesSettingsDialog, self).__init__(title, parent)
+        
+        self.filterType = "Defect volumes"
+        
+        self.vacancyRadius = 1.3
+        self.searchInitialRadius = 5.0
+        self.searchMoveRadius = 8.0
+        self.graphRadius = 6.0
+        
+        # vacancy radius option
+        vacRadSpinBox = QtGui.QDoubleSpinBox()
+        vacRadSpinBox.setSingleStep(0.1)
+        vacRadSpinBox.setMinimum(0.01)
+        vacRadSpinBox.setMaximum(10.0)
+        vacRadSpinBox.setValue(self.vacancyRadius)
+        vacRadSpinBox.valueChanged.connect(self.vacRadChanged)
+        
+        row = self.newRow()
+        row.addWidget(QtGui.QLabel("Vacancy radius:"))
+        row.addWidget(vacRadSpinBox)
+        
+        # search initial radius
+        searchIniSpin = QtGui.QDoubleSpinBox()
+        searchIniSpin.setMinimum(1.0)
+        searchIniSpin.setMaximum(99.9)
+        searchIniSpin.setSingleStep(0.1)
+        searchIniSpin.setValue(self.searchInitialRadius)
+        searchIniSpin.valueChanged.connect(self.searchInitialRadiusChanged)
+        
+        row = self.newRow()
+        row.addWidget(QtGui.QLabel("Search initial rad:"))
+        row.addWidget(searchIniSpin)
+        
+        # graph radius
+        graphRadSpin = QtGui.QDoubleSpinBox()
+        graphRadSpin.setMinimum(1.0)
+        graphRadSpin.setMaximum(99.9)
+        graphRadSpin.setSingleStep(0.1)
+        graphRadSpin.setValue(self.graphRadius)
+        graphRadSpin.valueChanged.connect(self.graphRadiusChanged)
+        
+        row = self.newRow()
+        row.addWidget(QtGui.QLabel("Graph rad:"))
+        row.addWidget(graphRadSpin)
+        
+        # search move radius
+        searchMoveSpin = QtGui.QDoubleSpinBox()
+        searchMoveSpin.setMinimum(1.0)
+        searchMoveSpin.setMaximum(99.9)
+        searchMoveSpin.setSingleStep(0.1)
+        searchMoveSpin.setValue(self.searchMoveRadius)
+        searchMoveSpin.valueChanged.connect(self.searchMoveRadiusChanged)
+        
+        row = self.newRow()
+        row.addWidget(QtGui.QLabel("Search move rad:"))
+        row.addWidget(searchMoveSpin)
+    
+    def vacRadChanged(self, val):
+        """
+        Vacancy radius changed
+        
+        """
+        self.vacancyRadius = val
+    
+    def searchInitialRadiusChanged(self, val):
+        """
+        Val changed
+        
+        """
+        self.searchInitialRadius = val
+    
+    def searchMoveRadiusChanged(self, val):
+        """
+        Val changed
+        
+        """
+        self.searchMoveRadius = val
+    
+    def graphRadiusChanged(self, val):
+        """
+        Val changed
+        
+        """
+        self.graphRadius = val
+    
+        
+        
+        

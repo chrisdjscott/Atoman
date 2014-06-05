@@ -22,6 +22,11 @@ try:
 except ImportError:
     print "ERROR: could not import resources: ensure setup.py ran correctly"
     sys.exit(36)
+try:
+    import LKMC
+    lkmcImported = True
+except ImportError:
+    lkmcImported = False
 
 
 ################################################################################
@@ -78,6 +83,10 @@ class FilterList(QtGui.QWidget):
                            "Voronoi volume",
                            "Bond order",
                            "Atom index"]
+        if lkmcImported:
+            self.allFilters.append("Defect volumes")
+        
+        # sort filters
         self.allFilters.sort()
         
         self.visible = True
