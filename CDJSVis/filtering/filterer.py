@@ -28,6 +28,10 @@ from ..state.atoms import elements
 from . import voronoi
 from ..rendering import renderVoronoi
 
+from LKMC import Defects
+from LKMC import Input
+from LKMC import Globals
+
 
 ################################################################################
 class Filterer(object):
@@ -263,7 +267,11 @@ class Filterer(object):
                 self.atomIndexFilter(filterSettings)
             
             elif filterName == "Defect volumes":
-                self.defectVolumesFilter(filterSettings)
+                try:
+                    self.defectVolumesFilter(filterSettings)
+                except:
+                    import sys
+                    self.logger.error(str(sys.exc_info()))
             
             else:
                 self.logger.error("Unknown filter: '%s'", filterName)
@@ -1649,9 +1657,9 @@ class Filterer(object):
         """
         self.logger.debug("Running defect volumes filter")
         
-        from LKMC import Defects
-        from LKMC import Input
-        from LKMC import Globals
+#         from LKMC import Defects
+#         from LKMC import Input
+#         from LKMC import Globals
         
         # lkmc parameters object
 #         prms = Input.InputParams()
