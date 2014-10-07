@@ -1,3 +1,4 @@
+*.dylib
 *.pyc
 *.o
 *.so
@@ -8,3 +9,7 @@
 *_wrap.c
 .settings
 *~
+*-exported.IN
+build/
+*.log
+CDJSVis.egg-info/

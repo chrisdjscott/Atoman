@@ -12,7 +12,9 @@ filter with no spaces. Eg "Point defects" becomes
 """
 import sys
 import logging
+import functools
 
+import numpy as np
 from PySide import QtGui, QtCore
 
 from ..visutils.utilities import iconPath
@@ -715,6 +717,53 @@ class PointDefectsSettingsDialog(GenericSettingsDialog):
         
         self.newRow()
         
+        # use acna options
+        self.useAcna = False
+        self.useAcnaGroup = QtGui.QGroupBox("Use ACNA")
+        self.useAcnaGroup.setCheckable(True)
+        self.useAcnaGroup.setChecked(False)
+        self.useAcnaGroup.setAlignment(QtCore.Qt.AlignHCenter)
+        self.useAcnaGroup.toggled.connect(self.useAcnaToggled)
+        
+        useAcnaLayout = QtGui.QVBoxLayout(self.useAcnaGroup)
+        useAcnaLayout.setAlignment(QtCore.Qt.AlignTop)
+        useAcnaLayout.setContentsMargins(0, 0, 0, 0)
+        useAcnaLayout.setSpacing(0)
+        
+        row = self.newRow()
+        row.addWidget(self.useAcnaGroup)
+        
+        self.acnaMaxBondDistance = 5.0
+        label = QtGui.QLabel("Max bond distance: ")
+        maxBondDistanceSpin = QtGui.QDoubleSpinBox()
+        maxBondDistanceSpin.setSingleStep(0.1)
+        maxBondDistanceSpin.setMinimum(2.0)
+        maxBondDistanceSpin.setMaximum(9.99)
+        maxBondDistanceSpin.setValue(self.acnaMaxBondDistance)
+        maxBondDistanceSpin.valueChanged[float].connect(self.setAcnaMaxBondDistance)
+        
+        row = genericForm.FormRow()
+        row.addWidget(label)
+        row.addWidget(maxBondDistanceSpin)
+        useAcnaLayout.addWidget(row)
+        
+        # acna ideal structure ...
+        self.acnaStructureType = 1
+        label = QtGui.QLabel("Structure: ")
+        structureCombo = QtGui.QComboBox()
+        filterer = self.parent.filterer
+        structureCombo.addItems(filterer.knownStructures)
+        structureCombo.setCurrentIndex(self.acnaStructureType)
+        structureCombo.currentIndexChanged.connect(self.acnaStructureTypeChanged)
+        
+        row = genericForm.FormRow()
+        row.addWidget(label)
+        row.addWidget(structureCombo)
+        useAcnaLayout.addWidget(row)
+        
+        
+        self.newRow()
+        
         # find clusters group box
         self.findClustersGroupBox = QtGui.QGroupBox("Find clusters")
         self.findClustersGroupBox.setCheckable(True)
@@ -921,7 +970,133 @@ class PointDefectsSettingsDialog(GenericSettingsDialog):
         row = self.newDisplayRow()
         row.addWidget(vacForm)
         
+        self.drawDisplacementVectors = False
+        self.bondThicknessVTK = 0.4
+        self.bondThicknessPOV = 0.4
+        self.bondNumSides = 5
+        
+        # draw displacement vector settings
+        self.drawVectorsGroup = QtGui.QGroupBox("Draw displacement vectors")
+        self.drawVectorsGroup.setCheckable(True)
+        self.drawVectorsGroup.setChecked(False)
+        self.drawVectorsGroup.setEnabled(False)
+        self.drawVectorsGroup.toggled.connect(self.drawVectorsChanged)
+        
+        grpLayout = QtGui.QVBoxLayout(self.drawVectorsGroup)
+        grpLayout.setAlignment(QtCore.Qt.AlignTop)
+        grpLayout.setContentsMargins(0,0,0,0)
+        grpLayout.setSpacing(0)
+        
+        # thickness
+        bondThicknessGroup = QtGui.QGroupBox("Bond thickness")
+        bondThicknessGroup.setAlignment(QtCore.Qt.AlignCenter)
+        bondThicknessLayout = QtGui.QVBoxLayout()
+        bondThicknessLayout.setContentsMargins(0,0,0,0)
+        bondThicknessLayout.setSpacing(0)
+        bondThicknessGroup.setLayout(bondThicknessLayout)
+        grpLayout.addWidget(bondThicknessGroup)
+        
+        # vtk
+        vtkThickSpin = QtGui.QDoubleSpinBox()
+        vtkThickSpin.setMinimum(0.01)
+        vtkThickSpin.setMaximum(10)
+        vtkThickSpin.setSingleStep(0.01)
+        vtkThickSpin.setValue(self.bondThicknessVTK)
+        vtkThickSpin.valueChanged.connect(self.vtkThickChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(QtGui.QLabel("VTK:"))
+        row.addWidget(vtkThickSpin)
+        bondThicknessLayout.addLayout(row)
+        
+        # pov
+        povThickSpin = QtGui.QDoubleSpinBox()
+        povThickSpin.setMinimum(0.01)
+        povThickSpin.setMaximum(10)
+        povThickSpin.setSingleStep(0.01)
+        povThickSpin.setValue(self.bondThicknessPOV)
+        povThickSpin.valueChanged.connect(self.povThickChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(QtGui.QLabel("POV:"))
+        row.addWidget(povThickSpin)
+        bondThicknessLayout.addLayout(row)
+        
+        # num sides group
+        numSidesGroup = QtGui.QGroupBox("Number of sides")
+        numSidesGroup.setAlignment(QtCore.Qt.AlignCenter)
+        numSidesLayout = QtGui.QVBoxLayout()
+        numSidesLayout.setContentsMargins(0,0,0,0)
+        numSidesLayout.setSpacing(0)
+        numSidesGroup.setLayout(numSidesLayout)
+        grpLayout.addWidget(numSidesGroup)
+        
+        # num sides
+        numSidesSpin = QtGui.QSpinBox()
+        numSidesSpin.setMinimum(3)
+        numSidesSpin.setMaximum(999)
+        numSidesSpin.setSingleStep(1)
+        numSidesSpin.setValue(self.bondNumSides)
+        numSidesSpin.valueChanged.connect(self.numSidesChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(numSidesSpin)
+        numSidesLayout.addLayout(row)
+        
+        row = self.newDisplayRow()
+        row.addWidget(self.drawVectorsGroup)
+        
         self.refresh()
+    
+    def acnaStructureTypeChanged(self, index):
+        """
+        ACNA structure type has changed
+        
+        """
+        self.acnaStructureType = index
+    
+    def setAcnaMaxBondDistance(self, val):
+        """
+        Set max bond distance for ACNA
+        
+        """
+        self.acnaMaxBondDistance = val
+    
+    def useAcnaToggled(self, state):
+        """
+        Use ACNA toggled
+        
+        """
+        self.useAcna = state
+    
+    def numSidesChanged(self, val):
+        """
+        Number of sides changed.
+        
+        """
+        self.bondNumSides = val
+    
+    def vtkThickChanged(self, val):
+        """
+        VTK thickness changed.
+        
+        """
+        self.bondThicknessVTK = val
+    
+    def povThickChanged(self, val):
+        """
+        POV thickness changed.
+        
+        """
+        self.bondThicknessPOV = val
+    
+    def drawVectorsChanged(self, drawVectors):
+        """
+        Draw displacement vectors toggled
+        
+        """
+        self.drawDisplacementVectors = drawVectors
+        self.logger.debug("Draw defect displacement vectors: %r", self.drawDisplacementVectors)
     
     def vacSpecularPowerChanged(self, val):
         """
@@ -1062,8 +1237,10 @@ class PointDefectsSettingsDialog(GenericSettingsDialog):
         Refresh the specie list
         
         """
-        refSpecieList = self.pipelinePage.refState.specieList
-        inputSpecieList = self.pipelinePage.inputState.specieList
+        refState = self.pipelinePage.refState
+        inputState = self.pipelinePage.inputState
+        refSpecieList = refState.specieList
+        inputSpecieList = inputState.specieList
         
         for spec in refSpecieList:
             if spec not in self.specieList:
@@ -1080,7 +1257,12 @@ class PointDefectsSettingsDialog(GenericSettingsDialog):
                     self.specieBoxes[spec].setChecked(1)
         
         self.changedSpecie(0)
-
+        
+        if inputState.NAtoms == refState.NAtoms:
+            self.drawVectorsGroup.setEnabled(True)
+        else:
+            self.drawVectorsGroup.setEnabled(False)
+    
     def addSpecieCheck(self, specie):
         """
         Add check box for the given specie
@@ -1388,7 +1570,76 @@ class DisplacementSettingsDialog(GenericSettingsDialog):
         
         self.minDisplacement = 1.2
         self.maxDisplacement = 1000.0
+        self.bondThicknessVTK = 0.4
+        self.bondThicknessPOV = 0.4
+        self.bondNumSides = 5
+        self.drawDisplacementVectors = False
         
+        # draw displacement vector settings
+        self.drawVectorsGroup = QtGui.QGroupBox("Draw displacement vectors")
+        self.drawVectorsGroup.setCheckable(True)
+        self.drawVectorsGroup.setChecked(False)
+        self.drawVectorsGroup.toggled.connect(self.drawVectorsChanged)
+        
+        grpLayout = QtGui.QVBoxLayout(self.drawVectorsGroup)
+        grpLayout.setAlignment(QtCore.Qt.AlignTop)
+        
+        # thickness
+        bondThicknessGroup = QtGui.QGroupBox("Bond thickness")
+        bondThicknessGroup.setAlignment(QtCore.Qt.AlignCenter)
+        bondThicknessLayout = QtGui.QVBoxLayout()
+        bondThicknessGroup.setLayout(bondThicknessLayout)
+        grpLayout.addWidget(bondThicknessGroup)
+        
+        # vtk
+        vtkThickSpin = QtGui.QDoubleSpinBox()
+        vtkThickSpin.setMinimum(0.01)
+        vtkThickSpin.setMaximum(10)
+        vtkThickSpin.setSingleStep(0.01)
+        vtkThickSpin.setValue(self.bondThicknessVTK)
+        vtkThickSpin.valueChanged.connect(self.vtkThickChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(QtGui.QLabel("VTK:"))
+        row.addWidget(vtkThickSpin)
+        bondThicknessLayout.addLayout(row)
+        
+        # pov
+        povThickSpin = QtGui.QDoubleSpinBox()
+        povThickSpin.setMinimum(0.01)
+        povThickSpin.setMaximum(10)
+        povThickSpin.setSingleStep(0.01)
+        povThickSpin.setValue(self.bondThicknessPOV)
+        povThickSpin.valueChanged.connect(self.povThickChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(QtGui.QLabel("POV:"))
+        row.addWidget(povThickSpin)
+        bondThicknessLayout.addLayout(row)
+        
+        # num sides group
+        numSidesGroup = QtGui.QGroupBox("Number of sides")
+        numSidesGroup.setAlignment(QtCore.Qt.AlignCenter)
+        numSidesLayout = QtGui.QVBoxLayout()
+        numSidesGroup.setLayout(numSidesLayout)
+        grpLayout.addWidget(numSidesGroup)
+        
+        # num sides
+        numSidesSpin = QtGui.QSpinBox()
+        numSidesSpin.setMinimum(3)
+        numSidesSpin.setMaximum(999)
+        numSidesSpin.setSingleStep(1)
+        numSidesSpin.setValue(self.bondNumSides)
+        numSidesSpin.valueChanged.connect(self.numSidesChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(numSidesSpin)
+        numSidesLayout.addLayout(row)
+        
+        row = self.newDisplayRow()
+        row.addWidget(self.drawVectorsGroup)
+        
+        # filtering group
         groupLayout = self.addFilteringGroupBox(slot=self.filteringToggled, checked=False)
         
         label = QtGui.QLabel("Min:")
@@ -1416,6 +1667,35 @@ class DisplacementSettingsDialog(GenericSettingsDialog):
         row.addWidget(label)
         row.addWidget(self.maxDisplacementSpinBox)
         groupLayout.addLayout(row)
+    
+    def numSidesChanged(self, val):
+        """
+        Number of sides changed.
+        
+        """
+        self.bondNumSides = val
+    
+    def vtkThickChanged(self, val):
+        """
+        VTK thickness changed.
+        
+        """
+        self.bondThicknessVTK = val
+    
+    def povThickChanged(self, val):
+        """
+        POV thickness changed.
+        
+        """
+        self.bondThicknessPOV = val
+    
+    def drawVectorsChanged(self, drawVectors):
+        """
+        Draw displacement vectors toggled
+        
+        """
+        self.drawDisplacementVectors = drawVectors
+        self.logger.debug("Draw displacement vectors: %r", self.drawDisplacementVectors)
     
     def filteringToggled(self, arg):
         """
@@ -2211,7 +2491,6 @@ class BondOrderSettingsDialog(GenericSettingsDialog):
         self.maxQ6 = val
 
 ################################################################################
-
 class DefectVolumesSettingsDialog(GenericSettingsDialog):
     """
     Settings for defect volumes filter
@@ -2302,7 +2581,71 @@ class DefectVolumesSettingsDialog(GenericSettingsDialog):
         
         """
         self.graphRadius = val
+
+################################################################################  
+
+class AcnaSettingsDialog(GenericSettingsDialog):
+    """
+    Settings for adaptive common neighbour analysis
     
+    """
+    def __init__(self, mainWindow, title, parent=None):
+        super(AcnaSettingsDialog, self).__init__(title, parent)
+        
+        self.filterType = "ACNA"
+        
+        self.maxBondDistance = 5.0
+        self.filteringEnabled = False
+        
+        label = QtGui.QLabel("Max bond distance:")
+        self.maxBondDistanceSpin = QtGui.QDoubleSpinBox()
+        self.maxBondDistanceSpin.setSingleStep(0.01)
+        self.maxBondDistanceSpin.setMinimum(2.0)
+        self.maxBondDistanceSpin.setMaximum(9.99)
+        self.maxBondDistanceSpin.setValue(self.maxBondDistance)
+        self.maxBondDistanceSpin.valueChanged[float].connect(self.setMaxBondDistance)
         
         
+        row = self.newRow()
+        row.addWidget(label)
+        row.addWidget(self.maxBondDistanceSpin)
         
+        self.newRow()
+        
+        # structures group box
+        grpLayout = self.addFilteringGroupBox(title="Filter by structure", slot=self.filteringToggled, checked=False)
+        
+        filterer = self.parent.filterer
+        for i, structure in enumerate(filterer.knownStructures):
+            cb = QtGui.QCheckBox(structure)
+            cb.setChecked(True)
+            cb.stateChanged.connect(functools.partial(self.visToggled, i))
+            grpLayout.addWidget(cb)
+        
+        self.structureVisibility = np.ones(len(filterer.knownStructures), dtype=np.int32)
+        
+        self.addLinkToHelpPage("usage/analysis/filters/acna.html")
+    
+    def visToggled(self, index, checkState):
+        """
+        Visibility toggled for one structure type
+        
+        """
+        if checkState == QtCore.Qt.Unchecked:
+            self.structureVisibility[index] = 0
+        else:
+            self.structureVisibility[index] = 1
+    
+    def filteringToggled(self, arg):
+        """
+        Filtering toggled
+        
+        """
+        self.filteringEnabled = arg
+    
+    def setMaxBondDistance(self, val):
+        """
+        Set the max bond distance
+        
+        """
+        self.maxBondDistance = val

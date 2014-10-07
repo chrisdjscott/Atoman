@@ -10,7 +10,7 @@ import logging
 import numpy as np
 
 from .atoms import elements
-from ..md import forces
+# from ..md import forces
 
 
 ################################################################################
@@ -46,8 +46,6 @@ class Lattice(object):
         self.KE = np.empty(0, np.float64)
         self.PE = np.empty(0, np.float64)
         self.charge = np.empty(0, np.float64)
-        
-        self.voronoiDict = {}
     
     def reset(self, NAtoms):
         """
@@ -80,6 +78,23 @@ class Lattice(object):
         self.barrier = None
         self.kmcStep = None
         self.voronoiDict = {}
+    
+    def density(self):
+        """
+        Return density of lattice
+        
+        """
+        vol = self.volume()
+        if vol == 0:
+            return
+        return self.NAtoms / vol
+    
+    def volume(self):
+        """
+        Return volume of lattice
+        
+        """
+        return self.cellDims[0] * self.cellDims[1] * self.cellDims[2]
     
     def addSpecie(self, sym, count=None):
         """
@@ -199,11 +214,13 @@ class Lattice(object):
         Calculate force on lattice.
         
         """
-        if type(forceConfig) is not forces.ForceConfig:
-            print "FORCE CONFIG WRONG TYPE"
-            return 113
-        
-        return forces.calc_force(self, forceConfig)
+        pass
+    
+#         if type(forceConfig) is not forces.ForceConfig:
+#             print "FORCE CONFIG WRONG TYPE"
+#             return 113
+#         
+#         return forces.calc_force(self, forceConfig)
     
     def atomPos(self, index):
         """

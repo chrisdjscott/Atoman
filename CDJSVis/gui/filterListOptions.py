@@ -1,8 +1,6 @@
 
 """
-Options for filter lists.
-
-@author: Chris Scott
+Additional options for filter lists.
 
 """
 import sys
@@ -26,7 +24,17 @@ except ImportError:
 
 class VoronoiOptionsWindow(QtGui.QDialog):
     """
-    Options for Voronoi tesselation
+    Voronoi tessellation computations are carried out using `Voro++ 
+    <http://math.lbl.gov/voro++/>`_. A Python extension 
+    was written to provide direct access to Voro++ from the Python code.
+    
+    * Ticking "Display Voronoi cells" will render the Voronoi cells around all visible
+      atoms.  
+    * Ticking "Use radii" will perform a radical Voronoi tessellation (or Laguerre 
+      tessellation). More information can be found on the `Voro++ website 
+      <http://math.lbl.gov/voro++/about.html>`_.
+    * There is also an option to save the volumes and number of neighbours to a file
+      during the computation.
     
     """
     def __init__(self, mainWindow, parent=None):
@@ -66,18 +74,18 @@ class VoronoiOptionsWindow(QtGui.QDialog):
         row.addWidget(self.displayVoronoiCheck)
         
         # dispersion
-        label = QtGui.QLabel("Dispersion:")
-        
-        self.dispersionSpin = QtGui.QDoubleSpinBox()
-        self.dispersionSpin.setMinimum(0.1)
-        self.dispersionSpin.setMaximum(99.9)
-        self.dispersionSpin.setSingleStep(0.1)
-        self.dispersionSpin.setValue(self.dispersion)
-        self.dispersionSpin.valueChanged.connect(self.dispersionChanged)
-        
-        row = self.newRow()
-        row.addWidget(label)
-        row.addWidget(self.dispersionSpin)
+#         label = QtGui.QLabel("Dispersion:")
+#         
+#         self.dispersionSpin = QtGui.QDoubleSpinBox()
+#         self.dispersionSpin.setMinimum(0.1)
+#         self.dispersionSpin.setMaximum(99.9)
+#         self.dispersionSpin.setSingleStep(0.1)
+#         self.dispersionSpin.setValue(self.dispersion)
+#         self.dispersionSpin.valueChanged.connect(self.dispersionChanged)
+#         
+#         row = self.newRow()
+#         row.addWidget(label)
+#         row.addWidget(self.dispersionSpin)
         
         # use radii
         self.useRadiiCheck = QtGui.QCheckBox("Use radii")
@@ -127,7 +135,7 @@ class VoronoiOptionsWindow(QtGui.QDialog):
         row = self.newRow()
         row.addWidget(saveToFileGroup)
         
-        label = QtGui.QLabel("""<qt>See <a href="https://github.com/joe-jordan/pyvoro/blob/master/README.md">here</a> and <a href="http://math.lbl.gov/voro++/about.html">here</a> for info</qt>""")
+        label = QtGui.QLabel("""<qt>See <a href="http://math.lbl.gov/voro++/about.html">here</a> for info about Voro++</qt>""")
         label.setOpenExternalLinks(True)
         label.setTextInteractionFlags(QtCore.Qt.LinksAccessibleByMouse)
         row = self.newRow()
@@ -221,7 +229,12 @@ class VoronoiOptionsWindow(QtGui.QDialog):
 
 class DisplayOptionsWindow(QtGui.QDialog):
     """
-    Display options for filter list.
+    Display options for a filter list.
+    
+    * "Atom size scale factor" scales the radii of the atoms by the selected amount
+    * The "Sphere resolution" settings determine how the atoms (spheres) are drawn.
+      There are three defaults: "low", "medium" and "high, or you can enter the 
+      settings manually.  In the formula "N" is the number of visible spheres.
     
     """
     def __init__(self, mainWindow, parent=None):
@@ -399,7 +412,17 @@ class DisplayOptionsWindow(QtGui.QDialog):
 
 class BondsOptionsWindow(QtGui.QDialog):
     """
-    Bond options for filter list.
+    Selecting "Draw bonds" will result in bonds being drawn between visible 
+    atoms from this filter list. You must also select the bonds you want to 
+    draw from the list (eg. "Pu-Pu" or "Pu-Ga"). 
+    
+    The "Bond thickness" settings determine the size of the bonds when they are
+    rendered.  "VTK" is the onscreen rendering while "POV" is used during 
+    POV-Ray rendering.
+    
+    The "Number of sides" settings determines how many sides make up the tube
+    used to render the bond.  A higher setting will look better but will be 
+    much slower to render and interact with.
     
     """
     def __init__(self, mainWindow, parent=None):
@@ -416,12 +439,8 @@ class BondsOptionsWindow(QtGui.QDialog):
         
         self.mainWindow = mainWindow
         
-        # current species set
-        self.currentSpecies = set()
-        self.bondChecksList = []
-        self.bondPairDrawStatus = []
-        self.bondPairsList = []
-        self.NBondPairs = 0
+        # logger
+        self.logger = logging.getLogger(__name__+".BondsOptionsWindow")
         
         # options
         self.drawBonds = False
@@ -441,13 +460,17 @@ class BondsOptionsWindow(QtGui.QDialog):
         self.drawBondsGroup.setChecked(False)
         self.drawBondsGroup.setAlignment(QtCore.Qt.AlignCenter)
         self.drawBondsGroup.toggled.connect(self.drawBondsToggled)
-        
         layout.addWidget(self.drawBondsGroup)
         
         self.groupLayout = QtGui.QVBoxLayout()
 #        self.groupLayout.setSpacing(0)
 #        self.groupLayout.setContentsMargins(0, 0, 0, 0)
         self.groupLayout.setAlignment(QtCore.Qt.AlignTop)
+        
+        self.bondsList = QtGui.QListWidget(self)
+        self.bondsList.setFixedHeight(100)
+        self.bondsList.setFixedWidth(120)
+        self.groupLayout.addWidget(self.bondsList)
         
         self.drawBondsGroup.setLayout(self.groupLayout)
         
@@ -540,55 +563,6 @@ class BondsOptionsWindow(QtGui.QDialog):
         else:
             self.parent.bondsOptionsButton.setText("Bonds options: Off")
     
-    def addSpecie(self, sym):
-        """
-        Add specie to bonding options.
-        
-        """
-        # first test if already added
-        if sym in self.currentSpecies:
-            return
-        
-        # add to set
-        self.currentSpecies.add(sym)
-        
-        # now add line(s) to group box
-        for symb in self.currentSpecies:
-            # check box
-            check = QtGui.QCheckBox("  %s - %s" % (sym, symb))
-            check.stateChanged.connect(functools.partial(self.checkStateChanged, len(self.bondPairDrawStatus)))
-            self.bondChecksList.append(check)
-            
-            # draw status
-            self.bondPairDrawStatus.append(False)
-            
-            # label
-#            label = QtGui.QLabel("%s - %s" % (sym, symb))
-            
-            # pair
-            pair = (sym, symb)
-            self.bondPairsList.append(pair)
-            
-            # row
-            row = QtGui.QHBoxLayout()
-            row.addWidget(check)
-#            row.addWidget(label)
-            
-            self.groupLayout.addLayout(row)
-            
-            self.NBondPairs += 1
-    
-    def checkStateChanged(self, index, state):
-        """
-        Check state changed.
-        
-        """
-        if state == 2:
-            self.bondPairDrawStatus[index] = True
-        
-        else:
-            self.bondPairDrawStatus[index] = False
-    
     def refresh(self):
         """
         Refresh available bonds.
@@ -598,20 +572,94 @@ class BondsOptionsWindow(QtGui.QDialog):
         
         """
         inputState = self.parent.filterTab.inputState
-        
         if inputState is None:
             return
         
-        for specie in inputState.specieList:
-            self.addSpecie(specie)
+        self.logger.debug("Refreshing bonds options (%d - %d)", self.parent.pipelinePage.pipelineIndex, self.parent.tab)
+        
+        specieList = inputState.specieList
+        
+        # set of added pairs
+        currentPairs = set()
+        
+        # remove pairs that don't exist
+        num = self.bondsList.count()
+        for i in xrange(num - 1, -1, -1):
+            item = self.bondsList.item(i)
+            
+            # make this 'and' so that if a lattice is missing one specie we still
+            # keep the pair in case it comes back later... 
+            if item.syma not in specieList and item.symb not in specieList:
+                self.logger.debug("  Removing bond option: %s - %s", item.syma, item.symb)
+                self.bondsList.takeItem(i) # does this delete it?
+            
+            else:
+                currentPairs.add("%s - %s" % (item.syma, item.symb))
+                currentPairs.add("%s - %s" % (item.symb, item.syma))
+        
+        # add pairs that aren't already added
+        for i in xrange(len(inputState.specieList)):
+            for j in xrange(i, len(inputState.specieList)):
+                p1 = "%s - %s" % (specieList[i], specieList[j])
+                p2 = "%s - %s" % (specieList[j], specieList[i])
+                if p1 in currentPairs:
+                    self.logger.debug("  Keeping bond option: %s", p1)
+                
+                elif p2 in currentPairs:
+                    self.logger.debug("  Keeping bond option: %s", p2)
+                
+                else:
+                    self.logger.debug("  Adding bond option: %s", p1)
+                    item = BondListItem(specieList[i], specieList[j])
+                    self.bondsList.addItem(item)
 
+################################################################################
 
+class BondListItem(QtGui.QListWidgetItem):
+    """
+    Item in the bonds list widget.
+    
+    """
+    def __init__(self, syma, symb):
+        super(BondListItem, self).__init__()
+        
+        # add check box
+        self.setFlags(self.flags() | QtCore.Qt.ItemIsUserCheckable)
+        
+        # don't allow it to be selected
+        self.setFlags(self.flags() & ~QtCore.Qt.ItemIsSelectable)
+        
+        # set unchecked initially
+        self.setCheckState(QtCore.Qt.Unchecked)
+        
+        # store bond pair
+        self.syma = syma
+        self.symb = symb
+        
+        # set text
+        self.setText("%s - %s" % (syma, symb))
 
 ################################################################################
 
 class ColouringOptionsWindow(QtGui.QDialog):
     """
-    Window for displaying colouring options for filter list
+    By default the following colouring options are available:
+    
+      * **Specie**: colour by atom specie
+      * **Height**: colour by the x, y or z coordinate
+      * **Solid colour**: colour all atoms in the filter list by the selected
+        colour
+      * **Atom property**: colour by on of the available atom properties: 
+        "Kinetic energy", "Potential energy" or "Charge"
+    
+    If you add filters/calculators that calculate scalar properties of the 
+    system, for example "Displacement" or "Bond order", then there will also
+    be an option to colour by these scalar values (you must "Apply lists" 
+    after adding these calculators before they appear in the combo box).
+    
+    There are options to set the min/max values for colouring; and option to
+    set these min/max values to the range of the chosen scalar and and option
+    to set the text that appears on the scalar bar.
     
     """
     def __init__(self, parent=None):
@@ -1039,3 +1087,135 @@ class ColouringOptionsWindow(QtGui.QDialog):
         self.parent.colouringOptionsOpen = False
         self.hide()
 
+################################################################################
+
+class TraceOptionsWindow(QtGui.QDialog):
+    """
+    This feature is currently in development...
+    
+    The trace options settings allow you to track the movement of the visible 
+    atoms within the filter list.  This will calculate the displacement of all
+    visible atoms and draw a tube/bond from their initial locations to their
+    current positions. 
+    
+    * The "Bond thickness" option specifies the thickness of the bond during 
+      onscreen rendering ("VTK") or offline/POV-Ray rendering ("POV")
+    * The "Number of sides" option determines how many sides make up the tube
+      used to render the bond.  A higher setting will look better but will be 
+      much slower to render and interact with.
+    
+    """
+    def __init__(self, mainWindow, parent=None):
+        super(TraceOptionsWindow, self).__init__(parent)
+        
+        self.setWindowFlags(self.windowFlags() | QtCore.Qt.WindowStaysOnTopHint)
+        
+        self.parent = parent
+        self.mainWindow = mainWindow
+        
+        self.logger = logging.getLogger(__name__)
+        
+        self.setSizePolicy(QtGui.QSizePolicy.Minimum, QtGui.QSizePolicy.Minimum)
+        
+        self.setWindowTitle("Trace options") # filter list id should be in here
+#        self.setWindowIcon(QtGui.QIcon(iconPath("bonding.jpg")))
+        
+        # defaults
+        self.bondThicknessVTK = 0.4
+        self.bondThicknessPOV = 0.4
+        self.bondNumSides = 5
+        self.drawTraceVectors = False
+        
+        # layout
+        windowLayout = QtGui.QVBoxLayout(self)
+        
+        # draw trace vector settings
+        self.drawVectorsGroup = QtGui.QGroupBox("Draw trace vectors")
+        self.drawVectorsGroup.setCheckable(True)
+        self.drawVectorsGroup.setChecked(False)
+        self.drawVectorsGroup.toggled.connect(self.drawTraceVectorsChanged)
+        
+        grpLayout = QtGui.QVBoxLayout(self.drawVectorsGroup)
+        grpLayout.setAlignment(QtCore.Qt.AlignTop)
+        
+        # thickness
+        bondThicknessGroup = QtGui.QGroupBox("Bond thickness")
+        bondThicknessGroup.setAlignment(QtCore.Qt.AlignCenter)
+        bondThicknessLayout = QtGui.QVBoxLayout()
+        bondThicknessGroup.setLayout(bondThicknessLayout)
+        grpLayout.addWidget(bondThicknessGroup)
+        
+        # vtk
+        vtkThickSpin = QtGui.QDoubleSpinBox()
+        vtkThickSpin.setMinimum(0.01)
+        vtkThickSpin.setMaximum(10)
+        vtkThickSpin.setSingleStep(0.01)
+        vtkThickSpin.setValue(self.bondThicknessVTK)
+        vtkThickSpin.valueChanged.connect(self.vtkThickChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(QtGui.QLabel("VTK:"))
+        row.addWidget(vtkThickSpin)
+        bondThicknessLayout.addLayout(row)
+        
+        # pov
+        povThickSpin = QtGui.QDoubleSpinBox()
+        povThickSpin.setMinimum(0.01)
+        povThickSpin.setMaximum(10)
+        povThickSpin.setSingleStep(0.01)
+        povThickSpin.setValue(self.bondThicknessPOV)
+        povThickSpin.valueChanged.connect(self.povThickChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(QtGui.QLabel("POV:"))
+        row.addWidget(povThickSpin)
+        bondThicknessLayout.addLayout(row)
+        
+        # num sides group
+        numSidesGroup = QtGui.QGroupBox("Number of sides")
+        numSidesGroup.setAlignment(QtCore.Qt.AlignCenter)
+        numSidesLayout = QtGui.QVBoxLayout()
+        numSidesGroup.setLayout(numSidesLayout)
+        grpLayout.addWidget(numSidesGroup)
+        
+        # num sides
+        numSidesSpin = QtGui.QSpinBox()
+        numSidesSpin.setMinimum(3)
+        numSidesSpin.setMaximum(999)
+        numSidesSpin.setSingleStep(1)
+        numSidesSpin.setValue(self.bondNumSides)
+        numSidesSpin.valueChanged.connect(self.numSidesChanged)
+        
+        row = QtGui.QHBoxLayout()
+        row.addWidget(numSidesSpin)
+        numSidesLayout.addLayout(row)
+        
+        windowLayout.addWidget(self.drawVectorsGroup)
+    
+    def numSidesChanged(self, val):
+        """
+        Number of sides changed.
+        
+        """
+        self.bondNumSides = val
+    
+    def vtkThickChanged(self, val):
+        """
+        VTK thickness changed.
+        
+        """
+        self.bondThicknessVTK = val
+    
+    def povThickChanged(self, val):
+        """
+        POV thickness changed.
+        
+        """
+        self.bondThicknessPOV = val
+    
+    def drawTraceVectorsChanged(self, drawVectors):
+        """
+        Draw trace vectors toggled
+        
+        """
+        self.drawTraceVectors = drawVectors

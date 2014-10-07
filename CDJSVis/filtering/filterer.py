@@ -13,16 +13,17 @@ import itertools
 
 import numpy as np
 import vtk
-from PySide import QtGui
+from PySide import QtGui, QtCore
 
-from ..visclibs import filtering as filtering_c
-from ..visclibs import defects as defects_c
-from ..visclibs import clusters as clusters_c
-from ..visclibs import bonds as bonds_c
-from ..visclibs import bond_order as bond_order_c
+from . import _filtering as filtering_c
+from . import _defects as defects_c
+from . import _clusters as clusters_c
+from . import bonds as bonds_c
+from . import bond_order as bond_order
+from . import acna
 from ..rendering import renderer
 from ..rendering import renderBonds
-from ..visutils import vectors
+from ..algebra import vectors
 from . import clusters
 from ..state.atoms import elements
 from . import voronoi
@@ -41,6 +42,17 @@ class Filterer(object):
     Contains list of subfilters to be performed in order.
     
     """
+    # this must correspond to "atom_structures.h"
+    knownStructures = [
+        "disordered",
+        "FCC",
+        "HCP",
+        "BCC",
+        "icosahedral",
+        "sigma11_tilt1",
+        "sigma11_tilt2",
+    ]
+    
     def __init__(self, parent):
         self.parent = parent
         self.filterTab = parent.filterTab
@@ -73,18 +85,34 @@ class Filterer(object):
         
         self.actorsCollection = vtk.vtkActorCollection()
         
+        self.traceDict = {}
+        self.previousPosForTrace = None
+        
         self.colouringOptions = self.parent.colouringOptions
         self.bondsOptions = self.parent.bondsOptions
         self.displayOptions = self.parent.displayOptions
         self.voronoiOptions = self.parent.voronoiOptions
+        self.traceOptions = self.parent.traceOptions
         self.scalarBarAdded = False
         self.scalarsDict = {}
         self.scalarBar_white_bg = None
         self.scalarBar_black_bg = None
         self.povrayAtomsWritten = False
         self.clusterList = []
+        self.voronoi = None
+        
+        self.structureCounterDicts = {}
+#         self.knownStructures = [
+#             "disordered",
+#             "FCC",
+#             "HCP",
+#             "BCC",
+#             "icosahedral",
+#             "sigma11_tilt1",
+#             "sigma11_tilt2",
+#         ]
     
-    def removeActors(self):
+    def removeActors(self, sequencer=False):
         """
         Remove actors.
         
@@ -92,6 +120,9 @@ class Filterer(object):
         self.hideActors()
         
         self.actorsCollection = vtk.vtkActorCollection()
+        if not sequencer:
+            self.traceDict = {}
+            self.previousPosForTrace = None
         
         self.scalarsDict = {}
         self.scalarBar_white_bg = None
@@ -116,6 +147,8 @@ class Filterer(object):
         
         self.povrayAtomsWritten = False
         self.clusterList = []
+        self.structureCounterDicts = {}
+        self.voronoi = None
     
     def hideActors(self):
         """
@@ -157,7 +190,6 @@ class Filterer(object):
             
             actor = self.actorsCollection.GetNextItem()
         
-        
         for rw in self.rendererWindows:
             if rw.currentPipelineString == self.mainToolbar.currentPipelineString:
                 rw.vtkRenWinInteract.ReInitialize()
@@ -174,7 +206,7 @@ class Filterer(object):
         
         # remove actors
         if not self.parent.isPersistentList():
-            self.removeActors()
+            self.removeActors(sequencer=sequencer)
         
         # first set up visible atoms arrays
         NAtoms = self.pipelinePage.inputState.NAtoms
@@ -195,6 +227,8 @@ class Filterer(object):
         
         # run filters
         applyFiltersTime = time.time()
+        drawDisplacementVectors = False
+        displacementSettings = None
         filterName = ""
         currentFilters = self.parent.getCurrentFilterNames()
         currentSettings = self.parent.getCurrentFilterSettings()
@@ -217,6 +251,8 @@ class Filterer(object):
             
             elif filterName == "Displacement":
                 self.displacementFilter(filterSettings)
+                drawDisplacementVectors = filterSettings.drawDisplacementVectors
+                displacementSettings = filterSettings
             
             elif filterName == "Point defects":
                 interstitials, vacancies, antisites, onAntisites, splitInterstitials = self.pointDefectFilter(filterSettings)
@@ -272,6 +308,9 @@ class Filterer(object):
                 except:
                     import sys
                     self.logger.error(str(sys.exc_info()))
+            
+            elif filterName == "ACNA":
+                self.acnaFilter(filterSettings)
             
             else:
                 self.logger.error("Unknown filter: '%s'", filterName)
@@ -352,6 +391,14 @@ class Filterer(object):
                 
                 self.visibleSpecieCount = visSpecCount
             
+            # do displacement vectors on visible atoms
+            if drawDisplacementVectors:
+                self.renderDisplacementVectors(displacementSettings)
+            
+            # render trace
+            if self.traceOptions.drawTraceVectors:
+                self.renderTrace()
+            
             if self.bondsOptions.drawBonds:
                 # find bonds
                 self.calculateBonds()
@@ -398,8 +445,6 @@ class Filterer(object):
         Voronoi neighbours filter
         
         """
-        inputState = self.pipelinePage.inputState
-        
         # calculate Voronoi tessellation
         status = self.calculateVoronoi()
         
@@ -408,8 +453,7 @@ class Filterer(object):
             self.visibleAtoms.resize(0, refcheck=False)
             return status
         
-        voroKey = self.voronoiOptions.getVoronoiDictKey()
-        vor = inputState.voronoiDict[voroKey]
+        vor = self.voronoi
         
         # new scalars array
         scalars = np.zeros(len(self.visibleAtoms), dtype=np.float64)
@@ -418,7 +462,7 @@ class Filterer(object):
         NScalars, fullScalars = self.makeFullScalarsArray()
         
         # make array of neighbours
-        num_nebs_array = np.asarray([vor.atomNumNebs(i) for i in xrange(inputState.NAtoms)], dtype=np.int32)
+        num_nebs_array = vor.atomNumNebsArray()
         
         NVisible = filtering_c.voronoiNeighboursFilter(self.visibleAtoms, num_nebs_array, settings.minVoroNebs, settings.maxVoroNebs, 
                                                        scalars, NScalars, fullScalars, settings.filteringEnabled)
@@ -438,8 +482,6 @@ class Filterer(object):
         Voronoi volume filter
         
         """
-        inputState = self.pipelinePage.inputState
-        
         # calculate Voronoi tessellation
         status = self.calculateVoronoi()
         
@@ -448,8 +490,7 @@ class Filterer(object):
             self.visibleAtoms.resize(0, refcheck=False)
             return status
         
-        voroKey = self.voronoiOptions.getVoronoiDictKey()
-        vor = inputState.voronoiDict[voroKey]
+        vor = self.voronoi
         
         # new scalars array
         scalars = np.zeros(len(self.visibleAtoms), dtype=np.float64)
@@ -458,7 +499,7 @@ class Filterer(object):
         NScalars, fullScalars = self.makeFullScalarsArray()
         
         # make array of volumes
-        atom_volumes = np.asarray([vor.atomVolume(i) for i in xrange(inputState.NAtoms)], dtype=np.float64)
+        atom_volumes = vor.atomVolumesArray()
         
         NVisible = filtering_c.voronoiVolumeFilter(self.visibleAtoms, atom_volumes, settings.minVoroVol, settings.maxVoroVol, 
                                                    scalars, NScalars, fullScalars, settings.filteringEnabled)
@@ -487,7 +528,7 @@ class Filterer(object):
         # old scalars arrays (resize as appropriate)
         NScalars, fullScalars = self.makeFullScalarsArray()
         
-        NVisible = bond_order_c.bondOrderFilter(self.visibleAtoms, inputState.pos, settings.maxBondDistance, scalarsQ4, scalarsQ6, inputState.minPos, 
+        NVisible = bond_order.bondOrderFilter(self.visibleAtoms, inputState.pos, settings.maxBondDistance, scalarsQ4, scalarsQ6, inputState.minPos, 
                                                 inputState.maxPos, inputState.cellDims, self.pipelinePage.PBC, NScalars, fullScalars, settings.filterQ4Enabled, 
                                                 settings.minQ4, settings.maxQ4, settings.filterQ6Enabled, settings.minQ6, settings.maxQ6)
         
@@ -503,30 +544,52 @@ class Filterer(object):
         self.scalarsDict["Q4"] = scalarsQ4
         self.scalarsDict["Q6"] = scalarsQ6
     
+    def acnaFilter(self, settings):
+        """
+        Adaptive common neighbour analysis
+        
+        """
+        inputState = self.pipelinePage.inputState
+        
+        # new scalars array
+        scalars = np.zeros(len(self.visibleAtoms), dtype=np.float64)
+        
+        # old scalars arrays (resize as appropriate)
+        NScalars, fullScalars = self.makeFullScalarsArray()
+        
+        # counter array
+        counters = np.zeros(7, np.int32)
+        
+        NVisible = acna.adaptiveCommonNeighbourAnalysis(self.visibleAtoms, inputState.pos, scalars, inputState.minPos, inputState.maxPos, 
+                                                        inputState.cellDims, self.pipelinePage.PBC, NScalars, fullScalars, settings.maxBondDistance,
+                                                        counters, settings.filteringEnabled, settings.structureVisibility)
+        
+        # update scalars dict
+        self.storeFullScalarsArray(NVisible, NScalars, fullScalars)
+        
+        # resize visible atoms
+        self.visibleAtoms.resize(NVisible, refcheck=False)
+
+        # store scalars
+        scalars.resize(NVisible, refcheck=False)
+        self.scalarsDict["ACNA"] = scalars
+        
+        # store counters
+        d = {}
+        for i, structure in enumerate(self.knownStructures):
+            if counters[i] > 0:
+                d[structure] = counters[i]
+        self.structureCounterDicts["ACNA structure count"] = d
+    
     def calculateVoronoi(self):
         """
         Calc voronoi tesselation
         
         """
         PBC = self.pipelinePage.PBC
-#         if not PBC[0] or not PBC[1] or not PBC[2]:
-#             msg = "ERROR: Voronoi only works with PBCs currently"
-#             print msg
-#             self.log(msg)
-#             return 1
-        
         inputState = self.pipelinePage.inputState
-        
-        # first see if we need to compute
-        voroKey = self.voronoiOptions.getVoronoiDictKey()
-        compute = voroKey not in inputState.voronoiDict
-        
-        # compute voronoi regions
-        if compute:
-            voroResult = voronoi.computeVoronoi(inputState, self.voronoiOptions, PBC, log=self.log)
-            
-            # store result
-            inputState.voronoiDict[voroKey] = voroResult
+        if self.voronoi is None:
+            self.voronoi = voronoi.computeVoronoi(inputState, self.voronoiOptions, PBC)
         
         return 0
     
@@ -537,14 +600,9 @@ class Filterer(object):
         """
         inputState = self.pipelinePage.inputState
         
-        # first see if we need to compute
-        voroKey = self.voronoiOptions.getVoronoiDictKey()
-        
-        if voroKey not in inputState.voronoiDict:
-            status = self.calculateVoronoi()
-            
-            if status:
-                return status
+        status = self.calculateVoronoi()
+        if status:
+            return status
         
         if not len(self.visibleAtoms):
             return 2
@@ -564,7 +622,7 @@ class Filterer(object):
         voroFile = os.path.join(self.mainWindow.tmpDirectory, "pipeline%d_voro%d_%s.pov" % (self.pipelineIndex, self.parent.tab, str(self.filterTab.currentRunID)))
         
         # get actors for vis atoms only!
-        renderVoronoi.getActorsForVoronoiCells(self.visibleAtoms, inputState, self.pipelinePage.inputState.voronoiDict[voroKey], 
+        renderVoronoi.getActorsForVoronoiCells(self.visibleAtoms, inputState, self.voronoi, 
                                                self.colouringOptions, self.voronoiOptions, self.actorsCollection, 
                                                voroFile, self.scalarsDict, log=self.log)
     
@@ -590,12 +648,12 @@ class Filterer(object):
         calcBonds = False
         maxBond = -1
         drawList = []
-        for i in xrange(self.bondsOptions.NBondPairs):
-            pair = self.bondsOptions.bondPairsList[i]
-            drawPair = self.bondsOptions.bondPairDrawStatus[i]
+        for i in xrange(self.bondsOptions.bondsList.count()):
+            item = self.bondsOptions.bondsList.item(i)
             
-            if drawPair:
-                syma, symb = pair
+            if item.checkState() == QtCore.Qt.Checked:
+                syma = item.syma
+                symb = item.symb
                 
                 # check if in current specie list and if so what indexes
                 if syma in specieList:
@@ -630,7 +688,7 @@ class Filterer(object):
                         
                         drawList.append("%s-%s" % (syma, symb))
                         
-                        self.logger.info("    Pair: %s - %s; bond range: %f -> %f", pair[0], pair[1], bondMin, bondMax)
+                        self.logger.info("    Pair: %s - %s; bond range: %f -> %f", syma, symb, bondMin, bondMax)
         
         if not calcBonds:
             self.logger.info("    No bonds to calculate")
@@ -643,7 +701,7 @@ class Filterer(object):
         NBondsArray = np.zeros(self.NVis, np.int32)
         bondVectorArray = np.empty(3 * size, np.float64)
         
-        status = bonds_c.calculateBonds(self.NVis, self.visibleAtoms, inputState.pos, inputState.specie, len(specieList), bondMinArray, bondMaxArray, 
+        status = bonds_c.calculateBonds(self.visibleAtoms, inputState.pos, inputState.specie, len(specieList), bondMinArray, bondMaxArray, 
                                         maxBond, maxBondsPerAtom, inputState.cellDims, self.pipelinePage.PBC, inputState.minPos, inputState.maxPos, 
                                         bondArray, NBondsArray, bondVectorArray, bondSpecieCounter)
         
@@ -804,6 +862,41 @@ class Filterer(object):
         # resize visible atoms
         self.visibleAtoms.resize(NVisible, refcheck=False)
     
+    def renderDisplacementVectors(self, settings):
+        """
+        Compute and render displacement vectors for visible atoms
+        
+        """
+        inputState = self.pipelinePage.inputState
+        refState = self.pipelinePage.refState
+        
+        if inputState.NAtoms != refState.NAtoms:
+            self.logger.warning("Cannot render displacement vectors with different numbers of input and reference atoms: skipping")
+            return
+        
+        # number of visible atoms
+        NVisible = len(self.visibleAtoms)
+        
+        # draw displacement vectors
+        self.logger.debug("Drawing displacement vectors")
+        
+        # calculate vectors
+        bondVectorArray = np.empty(3 * NVisible, np.float64)
+        drawBondVector = np.empty(NVisible, np.int32)
+        numBonds = bonds_c.calculateDisplacementVectors(self.visibleAtoms, inputState.pos, refState.pos, 
+                                                        refState.cellDims, self.pipelinePage.PBC, bondVectorArray,
+                                                        drawBondVector)
+        
+        self.logger.debug("  Number of displacement vectors to draw = %d (/ %d)", numBonds, len(self.visibleAtoms))
+        
+        # pov file for bonds
+        povfile = "pipeline%d_dispvects%d_%s.pov" % (self.pipelineIndex, self.parent.tab, str(self.filterTab.currentRunID))
+        
+        # draw displacement vectors as bonds
+        renderBonds.renderDisplacementVectors(self.visibleAtoms, self.mainWindow, self.pipelinePage, self.actorsCollection, 
+                                              self.colouringOptions, povfile, self.scalarsDict, numBonds, bondVectorArray, 
+                                              drawBondVector, settings)
+    
     def displacementFilter(self, settings):
         """
         Displacement filter
@@ -840,6 +933,50 @@ class Filterer(object):
             # store scalars
             scalars.resize(NVisible, refcheck=False)
             self.scalarsDict["Displacement"] = scalars
+    
+    def renderTrace(self):
+        """
+        Render trace vectors
+        
+        """
+        self.logger.debug("Computing trace...")
+        
+        inputState = self.pipelinePage.inputState
+        refState = self.pipelinePage.refState
+        settings = self.traceOptions
+        NVisible = len(self.visibleAtoms)
+        
+        # trace
+        if self.previousPosForTrace is None:
+            self.previousPosForTrace = refState.pos
+        
+        if len(self.previousPosForTrace) == len(inputState.pos):
+            # trace atoms that have moved...
+            # first we calculate displacement vectors between current and last position
+            bondVectorArray = np.empty(3 * NVisible, np.float64)
+            drawTrace = np.empty(NVisible, np.int32)
+            numBonds = bonds_c.calculateDisplacementVectors(self.visibleAtoms, inputState.pos, self.previousPosForTrace, 
+                                                            refState.cellDims, self.pipelinePage.PBC, bondVectorArray,
+                                                            drawTrace)
+            
+            # pov file for trace
+            povfile = "pipeline%d_trace%d_%s.pov" % (self.pipelineIndex, self.parent.tab, str(self.filterTab.currentRunID))
+            
+            # render trace vectors
+            self.traceDict = renderBonds.renderTraceVectors(self.visibleAtoms, self.mainWindow, self.pipelinePage, 
+                                                            self.actorsCollection, self.colouringOptions, povfile, 
+                                                            self.scalarsDict, numBonds, bondVectorArray, drawTrace, 
+                                                            settings, self.traceDict)
+            
+#             self.traceDict = renderBonds.renderTraceVectors2(self.visibleAtoms, self.mainWindow, self.pipelinePage, self.actorsCollection, 
+#                                                              self.colouringOptions, povfile, self.scalarsDict, numBonds, 
+#                                                              self.previousPosForTrace, drawTrace, settings, self.traceDict)
+        
+        else:
+            self.logger.warning("Cannot compute trace with differing number of atoms between steps (undefined behaviour!)")
+        
+        # store pos for next step
+        self.previousPosForTrace = copy.deepcopy(inputState.pos)
     
     def atomIndexFilter(self, settings):
         """
@@ -974,13 +1111,41 @@ class Filterer(object):
         # resize visible atoms
         self.visibleAtoms.resize(NVisible, refcheck=False)
     
-    def pointDefectFilter(self, settings):
+    def pointDefectFilter(self, settings, acnaArray=None):
         """
         Point defects filter
         
         """
         inputLattice = self.pipelinePage.inputState
         refLattice = self.pipelinePage.refState
+        
+        if settings.useAcna:
+            self.logger.debug("Computing ACNA from point defects filter...")
+            
+            # dummy visible atoms and scalars arrays
+            visAtoms = np.arange(inputLattice.NAtoms, dtype=np.int32)
+            acnaArray = np.empty(inputLattice.NAtoms, np.float64)
+            NScalars = 0
+            fullScalars = np.empty(NScalars, np.float64)
+            structVis = np.ones(len(self.knownStructures), np.int32)
+            
+            # counter array
+            counters = np.zeros(7, np.int32)
+            
+            acna.adaptiveCommonNeighbourAnalysis(visAtoms, inputLattice.pos, acnaArray, inputLattice.minPos, inputLattice.maxPos, 
+                                                 inputLattice.cellDims, self.pipelinePage.PBC, NScalars, fullScalars, 
+                                                 settings.acnaMaxBondDistance, counters, 0, structVis) 
+            
+            # store counters
+            d = {}
+            for i, structure in enumerate(self.knownStructures):
+                if counters[i] > 0:
+                    d[structure] = counters[i]
+            
+            self.logger.debug("  %r", d)
+        
+        elif acnaArray is None or len(acnaArray) != inputLattice.NAtoms:
+            acnaArray = np.empty(0, np.float64)
         
         # set up arrays
         interstitials = np.empty(inputLattice.NAtoms, np.int32)
@@ -1046,7 +1211,7 @@ class Filterer(object):
                                        refLattice.pos, refLattice.cellDims, self.pipelinePage.PBC, settings.vacancyRadius, minPos, maxPos, 
                                        settings.findClusters, settings.neighbourRadius, defectCluster, vacSpecCount, intSpecCount, antSpecCount,
                                        onAntSpecCount, splitIntSpecCount, settings.minClusterSize, settings.maxClusterSize, splitInterstitials, 
-                                       settings.identifySplitInts, self.parent.driftCompensation, self.driftVector)
+                                       settings.identifySplitInts, self.parent.driftCompensation, self.driftVector, acnaArray)
         
         # summarise
         NDef = NDefectsByType[0]
@@ -1136,6 +1301,7 @@ class Filterer(object):
                 clusterListIndex = clusterIndexMapper[clusterIndex]
                 
                 clusterList[clusterListIndex].vacancies.append(atomIndex)
+                clusterList[clusterListIndex].vacAsIndex.append(i)
             
             for i in xrange(NInt):
                 atomIndex = interstitials[i]
@@ -1181,6 +1347,25 @@ class Filterer(object):
                 atomIndex = splitInterstitials[3*i+2]
                 clusterList[clusterListIndex].splitInterstitials.append(atomIndex)
         
+        # draw displacement vectors
+        if settings.drawVectorsGroup.isEnabled() and settings.drawDisplacementVectors:
+            self.logger.debug("Drawing displacement vectors for interstitials (%d)", NInt)
+            
+            # need to make a unique list for interstitials and split intersitials and antisites
+            
+            
+            # calculate vectors
+            bondVectorArray = np.empty(3 * NInt, np.float64)
+            status = bonds_c.calculateDisplacementVectors(interstitials, inputLattice.pos, refLattice.pos, 
+                                                          refLattice.cellDims, self.pipelinePage.PBC, bondVectorArray)
+            
+            # pov file for bonds
+            povfile = "pipeline%d_intdispvects%d_%s.pov" % (self.pipelineIndex, self.parent.tab, str(self.filterTab.currentRunID))
+            
+            # draw displacement vectors as bonds
+            renderBonds.renderDisplacementVectors(interstitials, self.mainWindow, self.pipelinePage, self.actorsCollection, 
+                                                  self.colouringOptions, povfile, self.scalarsDict, bondVectorArray, settings)
+        
         return interstitials, vacancies, antisites, onAntisites, splitInterstitials
     
     def pointDefectFilterCalculateClusterVolumes(self, settings):
@@ -1220,10 +1405,7 @@ class Filterer(object):
         
         elif settings.calculateVolumesVoro:
             # compute Voronoi
-            self.calculateVoronoi()
-            
-            voroKey = self.voronoiOptions.getVoronoiDictKey()
-            vor = inputLattice.voronoiDict[voroKey]
+            vor = voronoi.computeVoronoiDefects(inputLattice, refLattice, self.vacancies, self.voronoiOptions, self.pipelinePage.PBC)
             
             count = 0
             for cluster in clusterList:
@@ -1244,6 +1426,12 @@ class Filterer(object):
                 # add volumes of on antisite atoms
                 for i in xrange(cluster.getNAntisites()):
                     index = cluster.onAntisites[i]
+                    volume += vor.atomVolume(index)
+                
+                # add volumes of vacancies
+                for i in xrange(cluster.getNVacancies()):
+                    vacind = cluster.vacAsIndex[i]
+                    index = inputLattice.NAtoms + vacind
                     volume += vor.atomVolume(index)
                 
                 cluster.volume = volume
@@ -1560,9 +1748,7 @@ class Filterer(object):
         elif filterSettings.calculateVolumesVoro:
             # compute Voronoi
             self.calculateVoronoi()
-            
-            voroKey = self.voronoiOptions.getVoronoiDictKey()
-            vor = lattice.voronoiDict[voroKey]
+            vor = self.voronoi
             
             count = 0
             for cluster in self.clusterList:

@@ -68,25 +68,26 @@ class FilterList(QtGui.QWidget):
         self.clusterInfoWindows = {}
         
         # all available filters
-        self.allFilters = ["Specie", 
-                           "Point defects", 
-                           "Crop box", 
-                           "Cluster", 
-                           "Displacement",
-                           "Kinetic energy",
-                           "Potential energy",
-                           "Charge",
-                           "Crop sphere",
-                           "Slice",
-                           "Coordination number",
-                           "Voronoi neighbours",
-                           "Voronoi volume",
-                           "Bond order",
-                           "Atom index"]
+        self.allFilters = [
+            "Specie", 
+            "Point defects", 
+            "Crop box", 
+            "Cluster", 
+            "Displacement",
+            "Kinetic energy",
+            "Potential energy",
+            "Charge",
+            "Crop sphere",
+            "Slice",
+            "Coordination number",
+            "Voronoi neighbours",
+            "Voronoi volume",
+            "Bond order",
+            "Atom index",
+            "ACNA",
+        ]
         if lkmcImported:
             self.allFilters.append("Defect volumes")
-        
-        # sort filters
         self.allFilters.sort()
         
         self.visible = True
@@ -252,6 +253,13 @@ class FilterList(QtGui.QWidget):
         
         groupLayout.addWidget(self.voronoiOptionsButton)
         
+        # Voronoi options
+        self.traceOptions = filterListOptions.TraceOptionsWindow(self.mainWindow, parent=self)
+        self.traceOptionsButton = QtGui.QPushButton("Trace options")
+        self.traceOptionsButton.clicked.connect(self.showTraceOptions)
+        
+        groupLayout.addWidget(self.traceOptionsButton)
+        
         self.filterListLayout.addWidget(extraOptionsGroupBox)
         
         # the filterer (does the filtering)
@@ -398,6 +406,14 @@ class FilterList(QtGui.QWidget):
         self.voronoiOptions.hide()
         self.voronoiOptions.show()
     
+    def showTraceOptions(self):
+        """
+        Show the trace options window.
+        
+        """
+        self.traceOptions.hide()
+        self.traceOptions.show()
+    
     def showDisplayOptions(self):
         """
         Show the display options window.
@@ -444,10 +460,16 @@ class FilterList(QtGui.QWidget):
         Run filters in this list.
         
         """
-        # apply filters
-        self.filterer.runFilters()
+        progDiag = utils.showProgressDialog("Applying list", "Applying list...", self)
         
-        self.filterTab.refreshOnScreenInfo()
+        try:
+            # apply filters
+            self.filterer.runFilters()
+            
+            self.filterTab.refreshOnScreenInfo()
+        
+        finally:
+            utils.cancelProgressDialog(progDiag)
     
     def getCurrentFilterSettings(self):
         """
@@ -572,6 +594,20 @@ class FilterList(QtGui.QWidget):
         msgBox.setIcon(QtGui.QMessageBox.Warning)
         msgBox.exec_()
     
+    def warnDisplacementFilter(self):
+        """
+        Displacement filter can only be used when number of atoms match
+        
+        """
+        message = "The Displacement filter can only be used when the reference and input number of atoms match!"
+        
+        msgBox = QtGui.QMessageBox(self)
+        msgBox.setText(message)
+        msgBox.setWindowFlags(msgBox.windowFlags() | QtCore.Qt.WindowStaysOnTopHint)
+        msgBox.setStandardButtons(QtGui.QMessageBox.Ok)
+        msgBox.setIcon(QtGui.QMessageBox.Warning)
+        msgBox.exec_()
+    
     def addFilter(self, filterName=None):
         """
         Add new filter
@@ -600,6 +636,9 @@ class FilterList(QtGui.QWidget):
             
             elif self.listItems.count() > 0 and str(filterName) == "Point defects":
                 self.warnDefectFilter()
+            
+            elif str(filterName) == "Displacement" and self.pipelinePage.inputState.NAtoms != self.pipelinePage.refState.NAtoms:
+                self.warnDisplacementFilter()
             
             else:
                 # filter name
@@ -662,6 +701,7 @@ class FilterList(QtGui.QWidget):
         words = str(filterName).title().split()
         
         dialogName = "%sSettingsDialog" % "".join(words)
+        self.logger.debug("Creating settings dialog: '%s'", dialogName)
         
         formObject = getattr(filterSettings, dialogName, None)
         if formObject is not None:

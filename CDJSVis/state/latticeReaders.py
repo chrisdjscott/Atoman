@@ -12,11 +12,22 @@ import logging
 
 import numpy as np
 
-from ..visclibs import input as input_c
+from . import _input as input_c
 from .atoms import elements
 from ..visutils import utilities
 from .lattice import Lattice
 
+
+################################################################################
+
+def basic_displayWarning(message):
+    print "WARNING: %s" % message
+
+def basic_displayError(message):
+    print "ERROR: %s" % message
+
+def basic_log(message):
+    print message
 
 ################################################################################
 

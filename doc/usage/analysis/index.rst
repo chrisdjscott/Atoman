@@ -12,13 +12,16 @@ Analysis
 
 .. toctree::
     :maxdepth: 1
-
+   
+    filters/acna
     filters/bond_order
+    filters/cluster
 
 
-Each filter list also contains the following options.
+Each filter list also contains some additional options:
 
-   * Colouring options
-   * Bonds options
-   * Display options
-   * Voronoi options
+.. toctree::
+    :maxdepth: 1
+    
+    filterListOptions
+

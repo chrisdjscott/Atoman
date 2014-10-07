@@ -2,6 +2,29 @@
 Changelog
 =========
 
+**v141003**
+
+* When using Voronoi volumes to compute volume of defect cluster, sum volumes of vacancies as well as interstitials/antisites
+* Add option to trace the positions of atoms in a filter list
+* Use list widget for bonds options (better when lots of different specie types)
+* Only add bond options for species present in the current lattice
+
+**v140929**
+
+* Show progress dialog when applying lists and calculating RDF
+* Display error if try to compute RDF out to distance greater than half the cell dimensions
+* Add option to use ACNA filter within point defects filter, to refine defect detection
+* Write C extension interface to Voro++ => big improvement in speed of Voronoi calculations
+* Parallelised some sections of C extensions using OpenMP (bond order, RDF, ACNA)
+
+**v140922**
+
+* Add option to draw displacement vector showing where displaced atoms have moved from
+* Use spherical harmonics function from GSL library in bond order filter
+* Add adaptive common neighbour analysis
+* Convert all ctypes C libraries to C extensions
+* Add option to write csv file containing plot data
+
 **v140605**
 
 * Fix bug to do with writing POV-Ray atoms/running Ffmpeg on thread pool
