@@ -11,6 +11,7 @@
 #include "boxeslib.h"
 #include "array_utils.h"
 
+#define BOLTZMANN 8.6173324e-5
 
 static PyObject* calculate_drift_vector(PyObject*, PyObject*);
 static PyObject* specieFilter(PyObject*, PyObject*);
@@ -25,6 +26,7 @@ static PyObject* voronoiVolumeFilter(PyObject*, PyObject*);
 static PyObject* voronoiNeighboursFilter(PyObject*, PyObject*);
 static PyObject* coordNumFilter(PyObject*, PyObject*);
 static PyObject* displacementFilter(PyObject*, PyObject*);
+static PyObject* calculateBoxTemperatures(PyObject*, PyObject*);
 
 
 /*******************************************************************************
@@ -44,6 +46,7 @@ static struct PyMethodDef methods[] = {
     {"voronoiNeighboursFilter", voronoiNeighboursFilter, METH_VARARGS, "Voronoi neighbours filter"},
     {"coordNumFilter", coordNumFilter, METH_VARARGS, "Coordination number filter"},
     {"displacementFilter", displacementFilter, METH_VARARGS, "Displacement filter"},
+    {"calculateBoxTemperatures", calculateBoxTemperatures, METH_VARARGS, "Calculate temperature of boxes along a plane"},
     {NULL, NULL, 0, NULL}
 };
 
@@ -1017,4 +1020,116 @@ atomIndexFilter(PyObject *self, PyObject *args)
     }
     
     return Py_BuildValue("i", NVisible);
+}
+
+/*******************************************************************************
+ ** Calculate box temperatures
+ *******************************************************************************/
+static PyObject*
+calculateBoxTemperatures(PyObject *self, PyObject *args)
+{
+    int planeAxis, numBoxesA, numBoxesB, NAtoms, axisA, axisB, *PBC;
+    double planeLocation, *boxTemperature, *pos, *KE, *cellDims, *boxSize;
+    PyArrayObject *boxTemperatureIn=NULL;
+    PyArrayObject *posIn=NULL;
+    PyArrayObject *KEIn=NULL;
+    PyArrayObject *cellDimsIn=NULL;
+    PyArrayObject *PBCIn=NULL;
+    PyArrayObject *boxSizeIn=NULL;
+    
+    int i, size, count, *boxCount;
+    double phalf2;
+    
+    /* parse and check arguments from Python */
+    if (!PyArg_ParseTuple(args, "O!O!O!O!O!O!diiiii", &PyArray_Type, &posIn, &PyArray_Type, &KEIn, 
+            &PyArray_Type, &cellDimsIn, &PyArray_Type, &PBCIn, &PyArray_Type, &boxSizeIn, 
+            &PyArray_Type, &boxTemperatureIn, &planeLocation, &planeAxis, &axisA, &axisB, &numBoxesA, 
+            &numBoxesB))
+        return NULL;
+    
+    if (not_intVector(PBCIn)) return NULL;
+    PBC = pyvector_to_Cptr_int(PBCIn);
+    
+    if (not_doubleVector(posIn)) return NULL;
+    pos = pyvector_to_Cptr_double(posIn);
+    NAtoms = (int) posIn->dimensions[0];
+    
+    if (not_doubleVector(boxTemperatureIn)) return NULL;
+    boxTemperature = pyvector_to_Cptr_double(boxTemperatureIn);
+    
+    if (not_doubleVector(KEIn)) return NULL;
+    KE = pyvector_to_Cptr_double(KEIn);
+    
+    if (not_doubleVector(cellDimsIn)) return NULL;
+    cellDims = pyvector_to_Cptr_double(cellDimsIn);
+    
+    if (not_doubleVector(boxSizeIn)) return NULL;
+    boxSize = pyvector_to_Cptr_double(boxSizeIn);
+    
+    /* work arrays */
+    size = numBoxesA * numBoxesB;
+    boxCount = calloc(size, sizeof(int));
+    if (boxCount == NULL)
+    {
+        PyErr_SetString(PyExc_RuntimeError, "Could not allocate boxCount!");
+        return NULL;
+    }
+    for (i = 0; i < size; i++) boxTemperature[i] = 0.0;
+    
+    phalf2 = pow(boxSize[planeAxis] / 2.0, 2);
+    
+    /* loop over atoms summing number and ke */
+    count = 0;
+    for (i = 0; i < NAtoms; i++)
+    {
+        int i3 = 3 * i;
+        double mypos[3], mypos2[3], sep2;
+        
+        /* for now, only include atoms within the lattice */
+        mypos[0] = pos[i3];
+        mypos[1] = pos[i3+1];
+        mypos[2] = pos[i3+2];
+        if (mypos[0] < 0.0 || mypos[0] > cellDims[0] || mypos[1] < 0.0 || mypos[1] > cellDims[1] || mypos[2] < 0.0 || mypos[2] > cellDims[2])
+            continue;
+        
+        /* separation to plane */
+        mypos2[0] = mypos[0];
+        mypos2[1] = mypos[1];
+        mypos2[2] = mypos[2];
+        mypos2[planeAxis] = planeLocation;
+        sep2 = atomicSeparation2(mypos[0], mypos[1], mypos[2], 
+                                 mypos2[0], mypos2[1], mypos2[2],
+                                 cellDims[0], cellDims[1], cellDims[2], 
+                                 PBC[0], PBC[1], PBC[2]);
+        
+        /* check if in a box */
+        if (sep2 < phalf2)
+        {
+            int boxIndexA, boxIndexB, index;
+            
+            boxIndexA = (int) (mypos[axisA] / boxSize[axisA]);
+            boxIndexB = (int) (mypos[axisB] / boxSize[axisB]);
+            
+            index = boxIndexA * numBoxesA + boxIndexB;
+            
+            boxTemperature[index] += KE[i];
+            boxCount[index]++;
+            count++;
+        }
+    }
+    
+    printf("Number of atoms added to temperature boxes: %d\n", count);
+    
+    for (i = 0; i < size; i++)
+    {
+        int n = boxCount[i];
+        
+        if (n != 0) boxTemperature[i] = 2.0 * boxTemperature[i] / (3.0 * BOLTZMANN * n);
+        else boxTemperature[i] = 0.0;
+    }
+    
+    /* tidy up */
+    free(boxCount);
+    
+    return Py_BuildValue("i", 0);
 }

@@ -93,6 +93,7 @@ class Filterer(object):
         self.scalarsDict = {}
         self.scalarBar_white_bg = None
         self.scalarBar_black_bg = None
+        self.temperatureScalarBar = None
         self.povrayAtomsWritten = False
         self.clusterList = []
         self.voronoi = None
@@ -123,6 +124,7 @@ class Filterer(object):
         self.scalarsDict = {}
         self.scalarBar_white_bg = None
         self.scalarBar_black_bg = None
+        self.temperatureScalarBar = None
         
         self.NVis = 0
         self.NVac = 0
@@ -301,6 +303,9 @@ class Filterer(object):
             elif filterName == "ACNA":
                 self.acnaFilter(filterSettings)
             
+            elif filterName == "Temperature plane":
+                self.renderTemperaturePlane(filterSettings)
+            
             # write to log
             if self.parent.defectFilterSelected:
                 self.NVis = len(interstitials) + len(vacancies) + len(antisites) + len(splitInterstitials)
@@ -415,6 +420,57 @@ class Filterer(object):
         # time
         runFiltersTime = time.time() - runFiltersTime
         self.logger.debug("Apply list total time: %f s", runFiltersTime)
+    
+    def renderTemperaturePlane(self, settings):
+        """
+        Render temperature plane
+        
+        """
+        lattice = self.pipelinePage.inputState
+        
+        if np.sum(lattice.KE) == 0:
+            return
+        
+        self.logger.debug("Rendering temperature plane")
+        
+        if settings.planeAxis == 0:
+            axisA = 1
+            axisB = 2
+        elif settings.planeAxis == 1:
+            axisA = 0
+            axisB = 2
+        else:
+            axisA = 0
+            axisB = 1
+        
+        na = int(lattice.cellDims[axisA] / settings.approxBoxWidth)
+        nb = int(lattice.cellDims[axisB] / settings.approxBoxWidth)
+        
+        boxSize = np.empty(3, np.float64)
+        boxSize[settings.planeAxis] = settings.approxBoxWidth
+        boxSize[axisA] = lattice.cellDims[axisA] / na
+        boxSize[axisB] = lattice.cellDims[axisB] / nb
+        
+        self.logger.debug("  Plane axis: %d (%d, %d)", settings.planeAxis, axisA, axisB)
+        self.logger.debug("  Num boxes %d = %d; %d = %d", axisA, na, axisB, nb)
+        self.logger.debug("  Box width: %d = %f, %d = %f", axisA, boxSize[axisA], axisB, boxSize[axisB])
+        
+#             if (!PyArg_ParseTuple(args, "O!O!O!O!O!O!iiiii", &PyArray_Type, &posIn, &PyArray_Type, &KEIn, 
+#             &PyArray_Type, &cellDimsIn, &PyArray_Type, &PBCIn, &PyArray_Type, &boxSizeIn, 
+#             &PyArray_Type, &boxTemperatureIn, &planeLocation, &planeAxis, &axisA, &axisB, &numBoxesA, 
+#             &numBoxesB))
+
+        # array for storing temperatures
+        boxTemperature = np.empty(na * nb, np.float64)
+
+        # calculate temperature of boxes along plane
+        status = filtering_c.calculateBoxTemperatures(lattice.pos, lattice.KE, lattice.cellDims, self.pipelinePage.PBC,
+                                                      boxSize, boxTemperature, settings.planeLocation, settings.planeAxis,
+                                                      axisA, axisB, na, nb)
+        
+        # render
+        self.temperatureScalarBar, _ = renderer.renderTemperaturePlane(settings, lattice, boxTemperature, axisA, axisB, 
+                                                                       na, nb, self.actorsCollection)
     
     def povrayAtomsWrittenSlot(self, status, povtime, uniqueID):
         """
@@ -742,20 +798,36 @@ class Filterer(object):
         Add scalar bar.
         
         """
-        if self.scalarBar_white_bg is not None and self.parent.scalarBarButton.isChecked() and not self.parent.filterTab.scalarBarAdded:
+        if self.temperatureScalarBar is not None:
             for rw in self.rendererWindows:
                 if rw.currentPipelineString == self.mainToolbar.currentPipelineString:
                     # which scalar bar to add
-                    if rw.blackBackground:
-                        scalarBar = self.scalarBar_black_bg
-                    else:
-                        scalarBar = self.scalarBar_white_bg
+#                     if rw.blackBackground:
+#                         scalarBar = self.scalarBar_black_bg
+#                     else:
+                    scalarBar = self.temperatureScalarBar
                     
                     rw.vtkRen.AddActor2D(scalarBar)
                     rw.vtkRenWinInteract.ReInitialize()
             
             self.parent.filterTab.scalarBarAdded = True
             self.scalarBarAdded = True
+
+        else:
+            if self.scalarBar_white_bg is not None and self.parent.scalarBarButton.isChecked() and not self.parent.filterTab.scalarBarAdded:
+                for rw in self.rendererWindows:
+                    if rw.currentPipelineString == self.mainToolbar.currentPipelineString:
+                        # which scalar bar to add
+                        if rw.blackBackground:
+                            scalarBar = self.scalarBar_black_bg
+                        else:
+                            scalarBar = self.scalarBar_white_bg
+                        
+                        rw.vtkRen.AddActor2D(scalarBar)
+                        rw.vtkRenWinInteract.ReInitialize()
+                
+                self.parent.filterTab.scalarBarAdded = True
+                self.scalarBarAdded = True
         
         return self.scalarBarAdded
     
@@ -768,7 +840,9 @@ class Filterer(object):
             for rw in self.rendererWindows:
                 if rw.currentPipelineString == self.mainToolbar.currentPipelineString:
                     # which scalar bar was added
-                    if rw.blackBackground:
+                    if self.temperatureScalarBar is not None:
+                        scalarBar = self.temperatureScalarBar
+                    elif rw.blackBackground:
                         scalarBar = self.scalarBar_black_bg
                     else:
                         scalarBar = self.scalarBar_white_bg

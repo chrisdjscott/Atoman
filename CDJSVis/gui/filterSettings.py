@@ -2511,6 +2511,7 @@ class BondOrderSettingsDialog(GenericSettingsDialog):
         self.maxQ6 = val
 
 ################################################################################
+
 class AcnaSettingsDialog(GenericSettingsDialog):
     """
     Settings for adaptive common neighbour analysis
@@ -2576,3 +2577,75 @@ class AcnaSettingsDialog(GenericSettingsDialog):
         
         """
         self.maxBondDistance = val
+
+################################################################################
+
+class TemperaturePlaneSettingsDialog(GenericSettingsDialog):
+    """
+    Settings for 'temperature plane'
+    
+    """
+    def __init__(self, mainWindow, title, parent=None):
+        super(TemperaturePlaneSettingsDialog, self).__init__(title, parent)
+        
+        self.filterType = "Temperature plane"
+        
+        # settings
+        self.planeAxis = 0
+        self.planeLocation = 20.0
+        self.approxBoxWidth = 5.0
+        
+        label = QtGui.QLabel("Plane:")
+        combo = QtGui.QComboBox()
+        combo.addItems(["x", "y", "z"])
+        combo.setCurrentIndex(self.planeAxis)
+        combo.currentIndexChanged[int].connect(self.planeAxisChanged)
+        label2 = QtGui.QLabel(" = ")
+        planeSpin = QtGui.QDoubleSpinBox()
+        planeSpin.setSingleStep(0.1)
+        planeSpin.setMinimum(0.0)
+        planeSpin.setMaximum(999.9)
+        planeSpin.setValue(self.planeLocation)
+        planeSpin.valueChanged[float].connect(self.planeLocationChanged)
+        
+        row = self.newRow()
+        row.addWidget(label)
+        row.addWidget(combo)
+        row.addWidget(label2)
+        row.addWidget(planeSpin)
+        
+        label = QtGui.QLabel("Approx box width:")
+        boxWidthSpin = QtGui.QDoubleSpinBox()
+        boxWidthSpin.setSingleStep(0.1)
+        boxWidthSpin.setMinimum(3.0)
+        boxWidthSpin.setMaximum(10.0)
+        boxWidthSpin.setValue(self.approxBoxWidth)
+        boxWidthSpin.valueChanged[float].connect(self.boxWidthChanged)
+        
+        row = self.newRow()
+        row.addWidget(label)
+        row.addWidget(boxWidthSpin)
+        
+        #TODO: where to set min/max for scalar bar!
+        
+    
+    def boxWidthChanged(self, val):
+        """
+        Box width changed
+        
+        """
+        self.approxBoxWidth = val
+    
+    def planeLocationChanged(self, val):
+        """
+        Plane location changed
+        
+        """
+        self.planeLocation = val
+    
+    def planeAxisChanged(self, index):
+        """
+        Plane axis changed
+        
+        """
+        self.planeAxis = index

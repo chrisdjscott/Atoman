@@ -1117,7 +1117,138 @@ def getActorsForFilteredSystem(visibleAtoms, mainWindow, actorsCollection, colou
     for i, t1 in enumerate(t1s):
         logger.debug("  Make actors time (%d): %f s", i, t1)
     
+    # TEST ADDING PLANE
+#     inp = lattice
+#     if np.sum(inp.KE) > 0:
+#         print "*** ADDING PLANE"
+#         
+#         wx = 5.0
+#         wy = 5.0
+#         nx = int(inp.cellDims[0] / wx)
+#         ny = int(inp.cellDims[1] / wy)
+#         wx = inp.cellDims[0] / nx
+#         wy = inp.cellDims[1] / ny
+#         print "NX/Y", nx, ny
+#         print "WX/Y", wx, wy
+#         
+#         aplane = vtk.vtkPlaneSource()
+#         aplane.SetOrigin(0, 0, 20)
+#         aplane.SetPoint1(inp.cellDims[0], 0, 20)
+#         aplane.SetPoint2(0, inp.cellDims[1], 20)
+#         
+#         aplane.SetXResolution(3)
+#         aplane.SetYResolution(3)
+#         
+#         cellData = vtk.vtkFloatArray()
+#         for i in xrange(9):
+#             cellData.InsertNextValue(i)
+#         
+#         lut = vtk.vtkLookupTable()
+#         lut.SetNumberOfTableValues(9)
+#         lut.Build()
+#         
+#         lut.SetTableValue(0     , 0     , 0     , 0, 1); # Black
+#         lut.SetTableValue(1, 0.8900, 0.8100, 0.3400, 1); # Banana
+#         lut.SetTableValue(2, 1.0000, 0.0, 0.0, 1); # Tomato
+#         lut.SetTableValue(3, 0, 1, 0, 1); # Wheat
+#         lut.SetTableValue(4, 0.9020, 0.9020, 0.9804, 1); # Lavender
+#         lut.SetTableValue(5, 1.0000, 0.4900, 0.2500, 1); # Flesh
+#         lut.SetTableValue(6, 0.5300, 0.1500, 0.3400, 1); # Raspberry
+#         lut.SetTableValue(8, 0.9804, 0.5020, 0.4471, 1); # Salmon
+#         lut.SetTableValue(7, 0, 0, 1, 1); # Mint
+#         
+#         aplane.Update()
+#         aplane.GetOutput().GetCellData().SetScalars(cellData)
+#         
+#         mapper = vtk.vtkPolyDataMapper()
+#         mapper.SetInputConnection(aplane.GetOutputPort())
+#         mapper.SetScalarRange(0, 9)
+#         mapper.SetLookupTable(lut)
+#         
+#         actor = vtk.vtkActor()
+#         actor.SetMapper(mapper)
+#         
+#         actorsCollection.AddItem(actor)
+    
     return scalarBar_white, scalarBar_black, specieCount
+
+################################################################################
+
+def renderTemperaturePlane(settings, lattice, boxTemperature, axisa, axisb, numa, numb, actorsCollection):
+    """
+    Render temperature plane.
+    
+    """
+    logger = logging.getLogger(__name__+".renderTemperaturePlane")
+    logger.debug("Making temperature plane")
+    
+    aplane = vtk.vtkPlaneSource()
+    
+    origin = np.zeros(3, np.float64)
+    origin[settings.planeAxis] = settings.planeLocation
+    
+    point1 = np.zeros(3, np.float64)
+    point1[settings.planeAxis] = settings.planeLocation
+    point1[axisa] = lattice.cellDims[axisa]
+    
+    point2 = np.zeros(3, np.float64)
+    point2[settings.planeAxis] = settings.planeLocation
+    point2[axisb] = lattice.cellDims[axisb]
+    
+    aplane.SetOrigin(origin)
+    aplane.SetPoint1(point1)
+    aplane.SetPoint2(point2)
+    
+    aplane.SetXResolution(numa)
+    aplane.SetYResolution(numb)
+    
+    lut = vtk.vtkLookupTable()
+    lut.SetNumberOfColors(1024)
+    lut.SetHueRange(0.667,0.0)
+    #TODO: min/max should be set elsewhere!
+    lut.SetRange(np.min(boxTemperature), np.max(boxTemperature))    
+    lut.SetRampToLinear()
+    lut.Build()
+    
+    aplane.Update()
+    aplane.GetOutput().GetCellData().SetScalars(numpy_support.numpy_to_vtk(boxTemperature, deep=1))
+    
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputConnection(aplane.GetOutputPort())
+    mapper.SetScalarRange(np.min(boxTemperature), np.max(boxTemperature))
+    mapper.SetLookupTable(lut)
+    
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    
+    actorsCollection.AddItem(actor)
+    
+    # scalar bar
+    scalarBar = vtk.vtkScalarBarActor()
+    scalarBar.SetLookupTable(lut)
+    
+    scalarBar.SetTitle("Temperature (K)")
+    scalarBar.SetOrientationToHorizontal()
+    
+    lprop = scalarBar.GetTitleTextProperty()
+    lprop.SetColor([0,0,0])
+    lprop.ItalicOff()
+    lprop.BoldOn()
+    lprop.SetFontSize(20)
+    lprop.SetFontFamilyToArial()
+    
+    lprop = scalarBar.GetLabelTextProperty()
+    lprop.SetColor([0,0,0])
+    lprop.ItalicOff()
+    lprop.BoldOn()
+    lprop.SetFontSize(10)
+    lprop.SetFontFamilyToArial()
+    
+    scalarBar.SetWidth(0.85)
+    scalarBar.GetPositionCoordinate().SetValue(0.1, 0.01)
+    scalarBar.SetHeight(0.12)
+    
+    return scalarBar, None
 
 ################################################################################
 def writePovrayDefects(filename, vacancies, interstitials, antisites, onAntisites, 

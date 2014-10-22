@@ -80,6 +80,7 @@ class FilterList(QtGui.QWidget):
             "Bond order",
             "Atom index",
             "ACNA",
+            "Temperature plane",
         ]
         self.allFilters.sort()
         
