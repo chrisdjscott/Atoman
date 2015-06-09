@@ -770,12 +770,18 @@ class MainWindow(QtGui.QMainWindow):
         # add paramiko if available
         try:
             import paramiko
-        
         except ImportError:
             pass
-        
         else:
             softline += " - paramiko %s" % paramiko.__version__
+        
+        # add LBOMD if available
+        try:
+            import LBOMD
+        except ImportError:
+            pass
+        else:
+            softline += " - LBOMD %s" % int(LBOMD.python_interface.interface_version)
         
         softline += " on %s" % platform.system()
         
