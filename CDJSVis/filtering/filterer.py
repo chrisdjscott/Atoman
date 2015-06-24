@@ -98,6 +98,7 @@ class Filterer(object):
         self.scalarBar_black_bg = None
         self.povrayAtomsWritten = False
         self.clusterList = []
+        self.bubbleList = []
         self.voronoi = None
         
         self.structureCounterDicts = {}
@@ -139,6 +140,7 @@ class Filterer(object):
         
         self.povrayAtomsWritten = False
         self.clusterList = []
+        self.bubbleList = []
         self.structureCounterDicts = {}
         self.voronoi = None
     
