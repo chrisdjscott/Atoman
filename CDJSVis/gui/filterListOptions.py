@@ -15,6 +15,178 @@ from . import genericForm
 
 ################################################################################
 
+class SurfaceOptionsWindow(QtGui.QDialog):
+    """
+    Free surface detection.
+    
+    * Determine mean height of the surface
+    * Determine RMS roughness
+    * Option to plot contour plots (within sequencer?)
+    
+    """
+    def __init__(self, mainWindow, parent=None):
+        super(SurfaceOptionsWindow, self).__init__(parent)
+        
+        self.setWindowFlags(self.windowFlags() | QtCore.Qt.WindowStaysOnTopHint)
+        
+        self.parent = parent
+        self.mainWindow = mainWindow
+        
+        self.logger = logging.getLogger(__name__+".SurfaceOptions")
+        
+        self.setSizePolicy(QtGui.QSizePolicy.Minimum, QtGui.QSizePolicy.Minimum)
+        
+        self.setWindowTitle("Surface options") # filter list id should be in here
+#        self.setWindowIcon(QtGui.QIcon(iconPath("bonding.jpg")))
+        
+        # settings
+        self.freeSurfaceAxis = 1
+        self.freeSurfaceDirection = 0
+        self.boxWidth = 4.0
+        self.boxHeight = 2.0
+        self.numBoxes = 2
+        self.contourPlotFlag = True
+        
+        # layout
+        dialogLayout = QtGui.QFormLayout(self)
+        
+        # free surface axis combo
+        freeSurfaceAxisCombo = QtGui.QComboBox()
+        freeSurfaceAxisCombo.addItem('x')
+        freeSurfaceAxisCombo.addItem('y')
+        freeSurfaceAxisCombo.addItem('z')
+        freeSurfaceAxisCombo.setCurrentIndex(self.freeSurfaceAxis)
+        freeSurfaceAxisCombo.currentIndexChanged[int].connect(self.axisChanged)
+        freeSurfaceAxisCombo.setToolTip("Specify which direction the free surface lies in")
+        dialogLayout.addRow("Free surface axis", freeSurfaceAxisCombo)
+        
+        # free surface axis combo
+        freeSurfaceDirCombo = QtGui.QComboBox()
+        freeSurfaceDirCombo.addItem('Up')
+        freeSurfaceDirCombo.addItem('Down')
+        freeSurfaceDirCombo.setCurrentIndex(self.freeSurfaceDirection)
+        freeSurfaceDirCombo.currentIndexChanged[int].connect(self.directionChanged)
+        freeSurfaceDirCombo.setToolTip("Specify whether the free surface is the upper or lower surface in the given direction")
+        dialogLayout.addRow("Free surface direction", freeSurfaceDirCombo)
+        
+        # column width spin
+        boxWidthSpin = QtGui.QDoubleSpinBox()
+        boxWidthSpin.setSingleStep(0.1)
+        boxWidthSpin.setMinimum(1.0)
+        boxWidthSpin.setMaximum(10.0)
+        boxWidthSpin.setValue(self.boxWidth)
+        boxWidthSpin.setToolTip("Specify the approximate width of the columns for searching up to the surface")
+        boxWidthSpin.valueChanged.connect(self.boxWidthChanged)
+        
+        dialogLayout.addRow("Column width (approx)", boxWidthSpin)
+        
+        # box height spin
+        boxHeightSpin = QtGui.QDoubleSpinBox()
+        boxHeightSpin.setSingleStep(0.1)
+        boxHeightSpin.setMinimum(1.0)
+        boxHeightSpin.setMaximum(10.0)
+        boxHeightSpin.setValue(self.boxHeight)
+        boxHeightSpin.valueChanged.connect(self.boxHeightChanged)
+        boxHeightSpin.setToolTip("Specify the height of the boxes within the columns")
+        dialogLayout.addRow("Box height", boxHeightSpin)
+        
+        # number of boxes spin
+        numBoxesSpin = QtGui.QSpinBox()
+        numBoxesSpin.setMinimum(1)
+        numBoxesSpin.setMaximum(99)
+        numBoxesSpin.setValue(self.numBoxes)
+        numBoxesSpin.valueChanged.connect(self.numBoxesChanged)
+        numBoxesSpin.setToolTip("Specify the number of empty boxes that must be found in a row to signal the surface has been reached")
+        dialogLayout.addRow("Empty boxes", numBoxesSpin)
+        
+        # contour plot check (and filename!)
+#         contourCheck = QtGui.QCheckBox()
+#         contourCheck.setChecked(self.contourPlotFlag)
+#         contourCheck.setToolTip("")
+        
+        
+        
+        # button box
+        buttonBox = QtGui.QDialogButtonBox()
+        dialogLayout.addRow(buttonBox)
+        
+        # help button
+        helpButton = buttonBox.addButton(buttonBox.Help)
+        helpButton.setAutoDefault(0)
+        buttonBox.helpRequested.connect(self.loadHelpPage)
+        self.helpPage = "usage/analysis/filterListOptions.html#surface-options"
+        
+        # apply button
+        applyButton = QtGui.QPushButton("Run")
+        applyButton.setAutoDefault(0)
+        applyButton.setDefault(False)
+        applyButton.clicked.connect(self.runSurfaceAnalysis)
+        buttonBox.addButton(applyButton, buttonBox.ApplyRole)
+        
+        # close button
+        closeButton = buttonBox.addButton(buttonBox.Close)
+        buttonBox.rejected.connect(self.close)
+        closeButton.setDefault(1)
+    
+    def runSurfaceAnalysis(self):
+        """
+        Run surface analysis
+        
+        """
+        self.logger.debug("Running surface analysis/detection")
+        
+        
+    
+    def directionChanged(self, index):
+        """
+        Free surface direction has changed
+        
+        """
+        self.freeSurfaceDirection = index
+    
+    def axisChanged(self, index):
+        """
+        Free surface axis has changed
+        
+        """
+        self.freeSurfaceAxis = index
+    
+    def boxWidthChanged(self, val):
+        """
+        Box width has changed
+        
+        """
+        self.boxWidth = val
+    
+    def boxHeightChanged(self, val):
+        """
+        Box height has changed
+        
+        """
+        self.boxHeight = val
+    
+    def numBoxesChanged(self, val):
+        """
+        Number of boxes has changed
+        
+        """
+        self.numBoxes = val
+    
+    def loadHelpPage(self):
+        """
+        Load the help page
+        
+        """
+        if self.helpPage is None:
+            return
+        
+        self.mainWindow.helpWindow.loadPage(self.helpPage)
+        self.mainWindow.showHelp()
+    
+    
+
+################################################################################
+
 class VoronoiOptionsWindow(QtGui.QDialog):
     """
     Voronoi tessellation computations are carried out using `Voro++ 
@@ -42,7 +214,7 @@ class VoronoiOptionsWindow(QtGui.QDialog):
         self.parent = parent
         self.mainWindow = mainWindow
         
-        self.logger = logging.getLogger(__name__)
+        self.logger = logging.getLogger(__name__+".VoronoiOptions")
         
         self.setSizePolicy(QtGui.QSizePolicy.Minimum, QtGui.QSizePolicy.Minimum)
         

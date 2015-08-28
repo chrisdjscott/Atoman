@@ -285,6 +285,12 @@ class FilterList(QtGui.QWidget):
         item.setText("Actors options")
         self.optionsList.addItem(item)
         
+        # surface options
+        self.surfaceOptions = filterListOptions.SurfaceOptionsWindow(self.mainWindow, parent=self)
+        item = OptionsListItem(self.surfaceOptions)
+        item.setText("Surface options")
+        self.optionsList.addItem(item)
+        
         self.filterListLayout.addWidget(extraOptionsGroupBox)
         
         # the filterer (does the filtering)
