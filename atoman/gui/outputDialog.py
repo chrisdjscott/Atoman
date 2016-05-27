@@ -681,9 +681,6 @@ class RDFForm(genericForm.GenericForm):
             return
         
         # then determine species
-        specieList = inputLattice.specieList
-        
-        print("DEBUG", inputLattice.specieList, self.spec1, self.spec2)
         if self.spec1 == "ALL":
             spec1Index = -1
         else:
