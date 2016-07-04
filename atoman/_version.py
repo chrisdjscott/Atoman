@@ -422,8 +422,6 @@ def get_versions():
     # py2exe/bbfreeze/non-CPython implementations don't do __file__, in which
     # case we can only use expanded keywords.
     
-    print "get_versions"
-    
     # check if specified in a module
     try:
         from . import version_freeze
