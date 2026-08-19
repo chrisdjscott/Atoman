@@ -1,3 +1,5 @@
+
+
 # Atoman - analysis and visualisation of atomistic simulations
 
 ## License and copying
@@ -55,7 +57,7 @@ Verify the tests run with no errors:
 python setup.py test
 ```
 
-Then you can add the `/path/to/Atoman` directory to you PYTHONPATH and run `python -m atoman`
+Then you can add the `/path/to/Atoman` directory to your PYTHONPATH and run `python -m atoman`
 from anywhere to run the software.
 
 ### Install the Python package
